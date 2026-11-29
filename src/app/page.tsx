@@ -12,6 +12,7 @@ import DayPreviewModal from "@/components/DayPreviewModal";
 import { templatesFor } from "@/lib/data/templates";
 import { nextBlockSuggestions, presetByFocusName } from "@/lib/data/presets";
 import { categoryColor } from "@/lib/categoryTheme";
+import { EYEBROW, STAT } from "@/lib/ui";
 import { recommendForToday, type Recommendation } from "@/lib/recommend";
 import {
   CATEGORY_BLURBS,
@@ -20,7 +21,11 @@ import {
   blockWeekNumber,
   effectiveFocusToday,
   getBlockPhase,
+  isBlockComplete,
   normalizePlannedDay,
+  parseDateOnly,
+  phaseLabelForWeek,
+  PHASE_LOAD,
   type PlannedDay,
   type Profile,
   type Session,
@@ -181,26 +186,38 @@ export default function HomePage() {
     if (!sessionsByDate.has(s.date)) sessionsByDate.set(s.date, s);
   }
 
+  const activeFocus = profile?.currentFocus ?? null;
+  const focusWeek = activeFocus
+    ? blockWeekNumber(activeFocus.startedAt, effectiveFocusToday(activeFocus))
+    : 0;
+  const blockComplete = isBlockComplete(
+    activeFocus,
+    displayedWeekDays ?? plan?.days,
+    todayIdx,
+    (i) => sessionsByDate.has(format(addDays(currentWeekStart, i), "yyyy-MM-dd"))
+  );
+
   return (
     <div className="max-w-3xl mx-auto px-5 py-6 space-y-7">
       {/* Tight header. Date + name + streak share a baseline — no stacked
           columns, no big accent number. Oura / Apple Fitness pattern: the
           user is here for the verb below, not to admire their streak. */}
+      {/* The greeting used to be a two-line 32px headline — the biggest thing
+          on screen, carrying no information. Demoted so the block card is the
+          hero, which is the Whoop/Oura order: your numbers first. */}
       <header>
-        <div className="flex items-baseline justify-between gap-4">
-          <div className="flex items-baseline gap-3">
-            <span className="text-[13px] font-medium tracking-[-0.02em] text-text">Outwork</span>
-            <span className="text-[12px] tracking-normal text-text-dim font-medium">
-              {format(new Date(), "EEE, MMM d")}
-            </span>
-          </div>
+        <div className="flex items-center justify-between gap-4">
+          <span className={EYEBROW}>
+            Outwork · {format(new Date(), "EEE MMM d")}
+          </span>
           {streak > 0 && (
-            <span className="text-[12px] tracking-normal text-text-dim font-medium tabular-nums shrink-0">
-              <span className="text-accent">{streak}</span> day streak
+            <span className="flex items-baseline gap-1.5 shrink-0">
+              <span className={clsx(STAT, "text-base text-accent")}>{streak}</span>
+              <span className={EYEBROW}>day streak</span>
             </span>
           )}
         </div>
-        <h1 className="text-[2rem] leading-[1] font-medium mt-3 tracking-[-0.03em] text-text">
+        <h1 className="text-[1.6rem] leading-[1.05] font-bold mt-3 tracking-[-0.035em] text-text">
           {greet()}{profile?.name && profile.name !== "Athlete" ? `, ${profile.name}` : ""}.
         </h1>
       </header>
@@ -215,6 +232,7 @@ export default function HomePage() {
       {!profile?.currentFocus?.pausedAt && !showsGhostPlan && (
         <ContextCard
           focus={profile?.currentFocus}
+          complete={blockComplete}
           done={doneThisWeek}
           target={weekTarget}
         />
@@ -233,7 +251,7 @@ export default function HomePage() {
               {draftSession.name}
             </div>
           </div>
-          <span className="shrink-0 bg-accent text-bg rounded-full px-4 py-1.5 text-xs font-semibold">
+          <span className="shrink-0 bg-action text-action-text rounded-full px-4 py-1.5 text-xs font-semibold">
             Resume →
           </span>
         </Link>
@@ -263,27 +281,19 @@ export default function HomePage() {
         </div>
       )}
 
-      {profile?.currentFocus && (
-        (() => {
-          const focus = profile.currentFocus;
-          // Must use effectiveFocusToday, not raw today — while a block is
-          // PAUSED the week counter freezes at pausedAt. Reading real today
-          // here made the block-complete card and last-week banner keep
-          // advancing while the context card right above them stayed frozen.
-          const weekNum = blockWeekNumber(focus.startedAt, effectiveFocusToday(focus));
-          const isDone = weekNum > focus.durationWeeks;
-          const isLastWeek = !isDone && weekNum === focus.durationWeeks;
-          return (
-            <>
-              {isDone && <BlockCompleteCard focus={focus} sessions={recent ?? []} />}
-              {isLastWeek && <LastWeekBanner focus={focus} />}
-              {!isDone &&
-                presetByFocusName(focus.name)?.companion === "breathing" && (
-                  <BreathingCard weekInBlock={weekNum} />
-                )}
-            </>
-          );
-        })()
+      {activeFocus && (
+        <>
+          {blockComplete && (
+            <BlockCompleteCard focus={activeFocus} sessions={recent ?? []} />
+          )}
+          {!blockComplete && focusWeek === activeFocus.durationWeeks && (
+            <LastWeekBanner focus={activeFocus} />
+          )}
+          {!blockComplete &&
+            presetByFocusName(activeFocus.name)?.companion === "breathing" && (
+              <BreathingCard weekInBlock={focusWeek} />
+            )}
+        </>
       )}
 
       {/* TODAY's primary CTA.
@@ -293,6 +303,11 @@ export default function HomePage() {
         <PausedTodayCard />
       ) : todaysSession ? (
         <TodaysSessionsStack sessions={todaysSessions ?? [todaysSession]} />
+      ) : blockComplete ? (
+        // Block's over and nothing logged today. Don't serve a workout from
+        // the finished block's pattern as if it were still the plan — the
+        // completion card above is the hero, and its job is "pick what's next".
+        null
       ) : showsGhostPlan ? (
         // Skipped onboarding, no block, nothing logged — don't present the
         // seeded default as "today's workout". Ask them to choose first.
@@ -315,7 +330,7 @@ export default function HomePage() {
       {/* "Next up" teaser — Peloton pattern. One slim card telling the user
           what's on the horizon so there's continuity after they finish today.
           Plus a tiny "See full week" link to Plan for the tactical view. */}
-      {!profile?.currentFocus?.pausedAt && !showsGhostPlan && (
+      {!profile?.currentFocus?.pausedAt && !showsGhostPlan && !blockComplete && (
         <NextUpCard
           thisWeekDays={displayedWeekDays ?? plan?.days ?? [null, null, null, null, null, null, null]}
           nextWeekDays={nextWeekDays ?? plan?.days ?? [null, null, null, null, null, null, null]}
@@ -456,110 +471,165 @@ function BreathingCard({ weekInBlock }: { weekInBlock: number }) {
 // empty at the top.
 function ContextCard({
   focus,
+  complete,
   done,
   target,
 }: {
   focus: Profile["currentFocus"];
+  complete: boolean;
   done: number;
   target: number;
 }) {
   if (!focus) {
-    // No block — show week meter alone + quiet CTA to pick one. Friends see
+    // No block — show the ring alone + quiet CTA to pick one. Friends see
     // "no plan" state as intentional, not broken.
     return (
-      <section className="border border-border-strong/40 rounded-2xl p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="text-[11px] tracking-normal text-text-dim font-medium">
-            No block yet
+      <section className="bg-bg-card rounded-3xl p-5">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className={EYEBROW}>No block yet</div>
+            <Link
+              href="/plan"
+              className="inline-block text-lg font-bold tracking-[-0.02em] text-text mt-2"
+            >
+              Pick one →
+            </Link>
           </div>
-          <Link
-            href="/plan"
-            className="text-[11px] tracking-normal text-accent font-medium hover:text-accent-dim"
-          >
-            Pick one →
-          </Link>
+          <SessionRing done={done} target={target} />
         </div>
-        <TrainingDaysMeter done={done} target={target} />
       </section>
     );
   }
   const effToday = effectiveFocusToday(focus);
   const weekNum = blockWeekNumber(focus.startedAt, effToday);
-  const complete = weekNum > focus.durationWeeks;
-  const phase = complete
-    ? null
-    : getBlockPhase(focus.startedAt, focus.durationWeeks, effToday);
+  // A block picked on, say, a Sunday can be scheduled to begin the coming
+  // Monday. Until then it has no week number — blockWeekNumber floors at 1,
+  // so without this the card would claim "Week 1 of 6 · Build" for a block
+  // that hasn't started.
+  const notStartedYet = focus.startedAt > format(new Date(), "yyyy-MM-dd");
+  // `complete` is decided by the caller, which also knows whether the final
+  // week's sessions are logged. Deriving it here from the week number alone
+  // left this card reading "Week 6 of 6 · Deload" after the block was done.
+  const phase =
+    complete || notStartedYet
+      ? null
+      : getBlockPhase(focus.startedAt, focus.durationWeeks, effToday);
+  const status = complete
+    ? `Complete · ${focus.durationWeeks} weeks`
+    : notStartedYet
+      ? `Starts ${format(parseDateOnly(focus.startedAt), "EEE MMM d")}`
+      : `Week ${weekNum} of ${focus.durationWeeks}${phase ? ` · ${phase.label}` : ""}`;
   return (
-    <Link
-      href="/plan"
-      className="block border border-border-strong/40 rounded-2xl p-4 space-y-3 hover:border-text-dim transition-colors"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-[11px] tracking-normal text-accent font-medium">
+    <Link href="/plan" className="block bg-bg-card rounded-3xl p-5 space-y-5">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 pt-0.5">
+          <div className={EYEBROW}>Current block</div>
+          <div className="text-xl font-bold tracking-[-0.02em] text-text mt-2 truncate">
             {focus.name}
           </div>
-          <div className="text-[11px] text-text-dim mt-1 tabular-nums tracking-wide">
-            Week {complete ? focus.durationWeeks : weekNum} of {focus.durationWeeks}
-            {phase && ` · ${phase.label}`}
+          <div
+            className={clsx(
+              "text-xs mt-1.5 font-medium",
+              complete ? "text-success" : notStartedYet ? "text-accent" : "text-text-muted"
+            )}
+          >
+            {status}
           </div>
         </div>
-        <span className="text-text-dim text-sm shrink-0" aria-hidden>›</span>
+        <SessionRing done={done} target={target} />
       </div>
-      <TrainingDaysMeter done={done} target={target} />
+      <BlockWave
+        durationWeeks={focus.durationWeeks}
+        currentWeek={complete ? focus.durationWeeks + 1 : notStartedYet ? 0 : weekNum}
+      />
     </Link>
   );
 }
 
-// Discrete training-day meter — each planned session is a block. Filled
-// blocks = done sessions. Hairline blocks = still to come. Replaces a single
-// 3px progress bar that read as zero-value noise on week 1 (no fill visible).
-// Apple Fitness rings in Nordic clothing.
-function TrainingDaysMeter({ done, target }: { done: number; target: number }) {
+// Weekly sessions as a ring. The old version was a row of hairline capsules
+// which, on a fresh week, rendered as N empty outlines — a progress bar that
+// communicates nothing at 0% is worse than none. A ring reads as a target
+// even when empty, and Apple/Whoop/Oura have taught everyone what it means.
+function SessionRing({ done, target }: { done: number; target: number }) {
   const t = Math.max(1, target);
-  const cappedDone = Math.min(done, t);
-  const slots = Array.from({ length: t }, (_, i) => i < cappedDone);
-  const complete = cappedDone >= t;
+  const pct = Math.min(1, done / t);
+  const complete = done >= t;
+  const R = 30;
+  const C = 2 * Math.PI * R;
   return (
-    <div className="space-y-2">
-      <div className="flex gap-1.5">
-        {slots.map((filled, i) => (
-          <div
-            key={i}
-            className={clsx(
-              "flex-1 h-2 rounded-full transition-colors",
-              filled
-                ? complete
-                  ? "bg-success"
-                  : "bg-accent"
-                : "bg-text/10 border border-border-strong/60"
-            )}
+    <div className="relative shrink-0 w-[72px] h-[72px]">
+      <svg width="72" height="72" viewBox="0 0 72 72" className="-rotate-90">
+        <circle
+          cx="36"
+          cy="36"
+          r={R}
+          fill="none"
+          strokeWidth="6"
+          className="stroke-text/[0.12]"
+        />
+        {/* strokeDasharray draws `pct` of the circumference; the rest is gap.
+            Skipped entirely at zero — a round line cap with zero length still
+            paints a dot, which read as a stray speck on an empty week. */}
+        {pct > 0 && (
+          <circle
+            cx="36"
+            cy="36"
+            r={R}
+            fill="none"
+            stroke={complete ? "var(--success)" : "var(--accent)"}
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray={`${C * pct} ${C}`}
+            className="transition-[stroke-dasharray] duration-500"
           />
-        ))}
+        )}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className={clsx(STAT, "text-[22px] text-text")}>{done}</span>
+        <span className="text-[9px] font-semibold tracking-[0.1em] text-text-dim mt-0.5">
+          / {t}
+        </span>
       </div>
-      <div className="flex items-baseline justify-between text-[11px] tracking-normal font-medium">
-        {/* Three cases: short of target, exactly on target, past target. The
-            past-target state used to read "8 of 7 this week" — mathematically
-            true but visually "wrong" — now shows the goal met + bonus count. */}
-        {done < target && (
-          <span className="text-text">
-            {done} of {target} this week
-          </span>
-        )}
-        {done === target && (
-          <span className="text-success">
-            {done} of {target} this week
-          </span>
-        )}
-        {done > target && (
-          <span className="text-success">
-            {target} of {target} · +{done - target} bonus
-          </span>
-        )}
-        {done < target && (
-          <span className="text-text-dim tabular-nums">{target - done} to go</span>
-        )}
-        {done >= target && <span className="text-success">✓ done</span>}
+    </div>
+  );
+}
+
+// The block's load wave — one bar per week, height set by that week's phase.
+// This is the single graphic that explains how a block works: you can see
+// the ramp, see that Peak is the tall one, and see the deload coming. The
+// old card said "Week 5 of 6 · Peak" and left the user to imagine the rest.
+function BlockWave({
+  durationWeeks,
+  currentWeek,
+}: {
+  durationWeeks: number;
+  currentWeek: number;
+}) {
+  if (durationWeeks < 2) return null;
+  return (
+    <div>
+      <div className="flex items-end gap-1 h-10">
+        {Array.from({ length: durationWeeks }, (_, i) => {
+          const wk = i + 1;
+          const load = PHASE_LOAD[phaseLabelForWeek(wk, durationWeeks)];
+          const isNow = wk === currentWeek;
+          const isPast = wk < currentWeek;
+          return (
+            <div
+              key={wk}
+              className={clsx(
+                "flex-1 rounded-[4px] transition-colors",
+                isNow ? "bg-accent" : isPast ? "bg-text/35" : "bg-text/[0.13]"
+              )}
+              style={{ height: `${load * 100}%` }}
+            />
+          );
+        })}
+      </div>
+      <div className={clsx("flex justify-between mt-2", EYEBROW)}>
+        <span>W1</span>
+        <span>Peak</span>
+        <span>W{durationWeeks}</span>
       </div>
     </div>
   );
@@ -624,7 +694,7 @@ function BlockCompleteCard({
       <div className="flex gap-4 text-[12px] tracking-normal text-text-dim font-medium tabular-nums">
         <span><span className="text-text">{totalWeeks}</span> wk</span>
         <span className="text-border-strong">·</span>
-        <span><span className="text-text">{done}</span> sessions</span>
+        <span><span className="text-text">{done}</span> {done === 1 ? "session" : "sessions"}</span>
         {totalMinutes > 0 && (
           <>
             <span className="text-border-strong">·</span>
@@ -704,31 +774,34 @@ function PlannedTodayCard({ day }: { day: NonNullable<PlannedDay> }) {
     // remains tappable; the pill is the unmissable visual verb.
     <Link
       href={href}
-      className="block bg-text/[0.055] rounded-2xl p-5 relative"
+      className="block bg-bg-card rounded-3xl p-5 relative overflow-hidden"
     >
+      {/* The category's hue as an actual edge of the card, not a 6px dot.
+          This is the one place colour has to carry — it tells you what kind
+          of day today is before you read a word. */}
+      <div
+        className="absolute inset-x-0 top-0 h-1"
+        style={{ background: color.solid }}
+        aria-hidden
+      />
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2 text-[11px] tracking-normal font-medium text-accent">
-          <span
-            className="w-1.5 h-1.5 rounded-full"
-            style={{ background: color.solid }}
-            aria-hidden
-          />
-          Today
+        <div className={EYEBROW} style={{ color: color.solid }}>
+          Today · {CATEGORY_LABELS[day.category]}
         </div>
         <button
           onClick={markDone}
-          className="shrink-0 w-9 h-9 -mt-1 -mr-1 rounded-full border border-border-strong/40 bg-transparent text-text-dim flex items-center justify-center text-sm hover:border-accent/60 hover:text-accent transition-colors"
+          className="shrink-0 w-9 h-9 -mt-1.5 -mr-1 rounded-full border border-border-strong text-text-dim flex items-center justify-center text-sm hover:border-text-muted hover:text-text transition-colors"
           aria-label="Mark today done — I already did this"
           title="I already did this"
         >
           ✓
         </button>
       </div>
-      <div className="text-[2rem] font-medium tracking-[-0.03em] mt-3 leading-[1] text-text">
+      <div className="text-[1.9rem] font-extrabold tracking-[-0.04em] mt-3 leading-[1.02] text-text">
         {title}
       </div>
       <div className="text-sm text-text-muted mt-2 leading-relaxed">{subtitle}</div>
-      <div className="mt-5 w-full flex items-center justify-center gap-2 bg-accent text-bg rounded-full px-5 py-3.5 text-base font-semibold hover:bg-accent-dim transition-colors">
+      <div className="mt-5 w-full flex items-center justify-center gap-2 bg-action text-action-text rounded-full px-5 py-3.5 text-[15px] font-bold tracking-[-0.01em]">
         Start workout
         <span aria-hidden>→</span>
       </div>
@@ -788,21 +861,22 @@ function RecommendationCard({ rec }: { rec: Recommendation }) {
   const color = categoryColor(rec.category);
 
   return (
-    <Link
-      href={href}
-      className="block bg-text/[0.055] rounded-2xl p-5"
-    >
-      <div className="flex items-center gap-2 text-[11px] tracking-normal text-accent font-medium">
-        <span className="w-1.5 h-1.5 rounded-full" style={{ background: color.solid }} aria-hidden />
+    <Link href={href} className="block bg-bg-card rounded-3xl p-5 relative overflow-hidden">
+      <div
+        className="absolute inset-x-0 top-0 h-1"
+        style={{ background: color.solid }}
+        aria-hidden
+      />
+      <div className={EYEBROW} style={{ color: color.solid }}>
         Suggested for today
       </div>
-      <div className="text-[2rem] font-medium tracking-[-0.03em] mt-3 leading-[1] text-text">
+      <div className="text-[1.9rem] font-extrabold tracking-[-0.04em] mt-3 leading-[1.02] text-text">
         {title}
       </div>
       <p className="text-sm text-text-muted mt-2 leading-relaxed">
         {rec.reasoning}
       </p>
-      <div className="mt-5 w-full flex items-center justify-center gap-2 bg-accent text-bg rounded-full px-5 py-3.5 text-base font-semibold hover:bg-accent-dim transition-colors">
+      <div className="mt-5 w-full flex items-center justify-center gap-2 bg-action text-action-text rounded-full px-5 py-3.5 text-[15px] font-bold tracking-[-0.01em]">
         Start workout
         <span aria-hidden>→</span>
       </div>
@@ -833,17 +907,23 @@ function PausedTodayCard() {
   );
 }
 
+// Deliberately the quietest card on Home. It used to shout "Nothing
+// scheduled." in 32px — the app's emptiest state rendered as its loudest
+// element. A rest day is a normal part of a block, not an alarm.
 function RestDayCard() {
   return (
-    <div className="bg-bg-elevated rounded-2xl p-5">
-      <div className="text-[11px] tracking-normal text-text-dim font-medium">
-        Rest day
-      </div>
-      <div className="text-[2rem] font-medium tracking-[-0.03em] mt-3 leading-[1] text-text">
-        Nothing scheduled.
-      </div>
-      <div className="text-sm text-text-muted mt-2 leading-relaxed">
-        Active recovery counts. Stretch, walk, sleep well — or tap a category below if you feel like moving.
+    <div className="bg-bg-elevated rounded-3xl p-5 flex items-start gap-4">
+      <span
+        className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0"
+        style={{ background: "var(--c-recovery)" }}
+        aria-hidden
+      />
+      <div>
+        <div className={EYEBROW}>Rest day</div>
+        <div className="text-sm text-text-muted mt-2 leading-relaxed">
+          Active recovery counts. Stretch, walk, sleep well — or tap a category
+          below if you feel like moving.
+        </div>
       </div>
     </div>
   );
@@ -851,20 +931,15 @@ function RestDayCard() {
 
 function NoPlanCard() {
   return (
-    <Link
-      href="/plan"
-      className="block bg-text/[0.055] rounded-2xl p-5"
-    >
-      <div className="text-[11px] tracking-normal text-accent font-medium">
-        Set up your week
-      </div>
-      <div className="text-[2rem] font-medium tracking-[-0.03em] mt-3 leading-[1] text-text">
+    <Link href="/plan" className="block bg-bg-card rounded-3xl p-5">
+      <div className={EYEBROW}>Set up your week</div>
+      <div className="text-[1.9rem] font-extrabold tracking-[-0.04em] mt-3 leading-[1.02] text-text">
         No plan yet.
       </div>
       <div className="text-sm text-text-muted mt-2 leading-relaxed">
         Pick a weekly pattern — what you train each day. Takes under a minute.
       </div>
-      <div className="mt-5 w-full flex items-center justify-center gap-2 bg-accent text-bg rounded-full px-5 py-3.5 text-base font-semibold hover:bg-accent-dim transition-colors">
+      <div className="mt-5 w-full flex items-center justify-center gap-2 bg-action text-action-text rounded-full px-5 py-3.5 text-[15px] font-bold tracking-[-0.01em]">
         Set my plan
         <span aria-hidden>→</span>
       </div>
@@ -979,7 +1054,7 @@ function TodaysSessionCard({ session, compact }: { session: Session; compact?: b
         {session.name}
       </div>
       {!compact && !done && (
-        <div className="mt-5 w-full flex items-center justify-center gap-2 bg-accent text-bg rounded-full px-5 py-3.5 text-base font-semibold hover:bg-accent-dim transition-colors">
+        <div className="mt-5 w-full flex items-center justify-center gap-2 bg-action text-action-text rounded-full px-5 py-3.5 text-base font-semibold hover:opacity-90 transition-colors">
           Resume
           <span aria-hidden>→</span>
         </div>
@@ -1056,24 +1131,20 @@ function NextUpCard({
     <div className="space-y-2">
       <button
         onClick={() => onPreview(dateStr)}
-        className="w-full flex items-center justify-between gap-3 bg-bg-elevated rounded-2xl px-4 py-3 hover:bg-bg-card transition-colors text-left"
+        className="w-full flex items-stretch gap-3.5 bg-bg-elevated rounded-3xl p-4 hover:bg-bg-card transition-colors text-left"
       >
+        <span
+          className="w-[3px] rounded-full shrink-0"
+          style={{ background: color.solid }}
+          aria-hidden
+        />
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] tracking-normal text-text-dim font-medium">
-            Next up — {whenLabel}
-          </div>
-          <div className="flex items-center gap-2 mt-1">
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ background: color.solid }}
-              aria-hidden
-            />
-            <span className="text-sm text-text font-medium truncate">
-              {title}
-            </span>
+          <div className={EYEBROW}>Next up · {whenLabel}</div>
+          <div className="text-sm text-text font-semibold truncate mt-1.5">
+            {title}
           </div>
         </div>
-        <span className="text-text-dim text-sm shrink-0" aria-hidden>›</span>
+        <span className="text-text-dim text-sm shrink-0 self-center" aria-hidden>›</span>
       </button>
       <Link
         href="/plan"

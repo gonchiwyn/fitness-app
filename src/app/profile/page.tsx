@@ -71,8 +71,7 @@ export default function ProfilePage() {
     <div className="max-w-3xl mx-auto px-5 py-6 space-y-6">
       <header className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[12px] tracking-normal text-text-dim font-medium">You</p>
-          <h1 className="text-[2.25rem] font-semibold tracking-tight mt-1.5 leading-[1.05] text-text">
+          <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">
             {name}
           </h1>
         </div>
@@ -241,11 +240,26 @@ export default function ProfilePage() {
           }
           accent
         />
-        <KpiTile big={stats.km > 0 ? stats.km.toString() : "0"} unit="km" sub={stats.km > 0 ? "on your feet" : "log a run"} />
+        {/* "on your feet" and "trained" both implied measurement. Nothing
+            times a session and nothing tracks distance — hours come from the
+            duration each session was built for, km from parsing the distance
+            out of its prescriptions. Saying "planned" costs nothing and
+            stops the number being a lie. */}
+        <KpiTile
+          big={stats.km > 0 ? stats.km.toString() : "0"}
+          unit="km"
+          sub={
+            stats.km === 0
+              ? "log a run"
+              : stats.loggedKm >= stats.km
+                ? "logged"
+                : "from your sessions"
+          }
+        />
         <KpiTile
           big={(stats.minutes / 60).toFixed(1)}
           unit="hrs"
-          sub="trained"
+          sub={stats.measuredMinutes >= stats.minutes ? "trained" : "planned"}
         />
         <KpiTile big={stats.streakDays.toString()} unit={stats.streakDays === 1 ? "day" : "days"} sub={stats.streakDays > 0 ? "current streak" : "start today"} />
       </section>

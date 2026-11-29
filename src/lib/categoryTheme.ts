@@ -1,6 +1,6 @@
 // Category → visual hue. Keeps every surface (Home chips, Today card, Profile
 // bars, Week strip dots, Workout header) speaking the same color language:
-// strength is always oxblood, cardio is always teal, etc. Returns the CSS
+// strength is always the hot orange, cardio always teal, etc. Returns the CSS
 // custom-property value (not a Tailwind class) so inline style works on both
 // backgrounds, borders, and gradients without a round-trip through Tailwind.
 import type { Category } from "./types";

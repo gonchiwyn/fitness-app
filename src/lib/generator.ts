@@ -771,6 +771,54 @@ function pickTemplate(templates: Template[], profile: Profile, rng: () => number
 // ============================================================
 // TIME SCALING
 // ============================================================
+// Concurrent-training volume trim.
+//
+// A hybrid block stacks a Hyrox sim, a long run and three lifting days in one
+// week — and the lifting days are full bodybuilding splits (split_legs alone
+// is 21 working sets). That total is fine when lifting is the only stimulus.
+// Next to 11 × 400m at race pace and a 70-minute run it isn't, and the
+// interference costs both adaptations.
+//
+// Galpin and Bare agree on which lever to pull: when you add endurance you cut
+// lifting VOLUME, not intensity. So the compounds keep every set — they're
+// what preserves strength and muscle — and the accessory tail comes down.
+//
+// This runs at block level on purpose. Doing it per-prescription in
+// applyBlockBias meant leaning on `isMainLift`, which is TRACKED_LIFTS: the
+// six lifts with a 1RM entry. Romanian deadlift isn't one, so a leg day came
+// out as 4 sets of squat and 2 of hinge — gutting the hamstring work, which
+// is the opposite of what a Hyrox athlete needs. Templates are ordered
+// heaviest→lightest, so "first N blocks are the compounds" is the ordering
+// that actually matters, and only this layer can see it.
+const CONCURRENT_PROTECTED_BLOCKS = 2;
+const CONCURRENT_ACCESSORY_SETS = 2;
+
+function trimConcurrentVolume(blocks: Block[], focusName: string | undefined): Block[] {
+  const name = focusName?.toLowerCase() ?? "";
+  if (!name.includes("hybrid") && !name.includes("athlete")) return blocks;
+
+  let mainSeen = 0;
+  return blocks.map((b) => {
+    // Warmup, Core and Cooldown are structural, not volume — same carve-out
+    // timeScaleBlocks makes.
+    if (b.title === "Warmup" || b.title === "Core" || b.title === "Cooldown") {
+      return b;
+    }
+    mainSeen += 1;
+    if (mainSeen <= CONCURRENT_PROTECTED_BLOCKS) return b;
+    return {
+      ...b,
+      prescriptions: b.prescriptions.map((p) => {
+        // "30 sec plank" means one continuous effort; cutting its set count
+        // changes the exercise, not its volume.
+        const isDurationBased = /\b(min|sec)\b|\d+s(?:\/|\b)/i.test(String(p.reps));
+        if (isDurationBased || p.sets <= CONCURRENT_ACCESSORY_SETS) return p;
+        return { ...p, sets: CONCURRENT_ACCESSORY_SETS };
+      }),
+    };
+  });
+}
+
 function timeScaleBlocks(blocks: Block[], targetMinutes: number, baselineMinutes: number): Block[] {
   if (!targetMinutes || targetMinutes === baselineMinutes) return blocks;
   const ratio = targetMinutes / baselineMinutes;
@@ -1003,6 +1051,15 @@ const ACCESSORY_SCHEME_CYCLES: Record<string, { sets: number; reps: string }[]> 
     { sets: 3, reps: "10" },
     { sets: 2, reps: "10-12" },
   ],
+  // Hybrid keeps hypertrophy-range reps — the volume cut for a concurrent
+  // block happens at block level in trimConcurrentVolume, which can see the
+  // heaviest→lightest ordering this function can't. Fewer sets, same reps.
+  hybrid: [
+    { sets: 3, reps: "10-12" },
+    { sets: 3, reps: "8-10" },
+    { sets: 3, reps: "12-15" },
+    { sets: 3, reps: "10" },
+  ],
   default: [
     { sets: 3, reps: "10" },
     { sets: 4, reps: "8" },
@@ -1033,6 +1090,7 @@ function applyWeeklySchemeRotation(
 
 function pickCycleKey(focusName: string | undefined): string {
   const n = focusName?.toLowerCase() ?? "";
+  if (n.includes("hybrid") || n.includes("athlete")) return "hybrid";
   if (n.includes("hypertrophy") || n.includes("aesthetic")) return "hypertrophy";
   if (n.includes("strength")) return "strength";
   if (n.includes("cardio")) return "cardio";
@@ -1334,6 +1392,9 @@ export async function generateWorkout(
   }
 
   // Apply time scaling and rehab adjustments
+  // After the weekly scheme rotation, which assigns `sets` outright and would
+  // otherwise hand back whatever this trimmed, and before the time scaling.
+  blocks = trimConcurrentVolume(blocks, profile.currentFocus?.name);
   blocks = timeScaleBlocks(blocks, targetMinutes, CATEGORY_DURATION[category]);
   if (modifiers.rehab) blocks = applyRehabAdjustments(blocks, modifiers.rehab);
 

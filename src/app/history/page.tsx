@@ -16,9 +16,23 @@ import Link from "next/link";
 import clsx from "clsx";
 import { db } from "@/lib/db";
 import { categoryColor } from "@/lib/categoryTheme";
-import { CATEGORY_LABELS, DAY_LABELS_SHORT, type Category, type Session } from "@/lib/types";
+import { EYEBROW, STAT } from "@/lib/ui";
+import { computeStreakDays } from "@/lib/stats";
+import { liftLabel, mergedStrengthSeries } from "@/lib/progression";
+import {
+  CATEGORY_LABELS,
+  DAY_LABELS_SHORT,
+  type Benchmark,
+  type Category,
+  type LiftId,
+  type Profile,
+  type Session,
+} from "@/lib/types";
+import { estimateOneRm } from "@/lib/generator";
 
 export default function HistoryPage() {
+  const benchmarks = useLiveQuery(async () => db.benchmarks.toArray(), [], []);
+  const profile = useLiveQuery(async () => db.profile.get("me"), []);
   // Filter out drafts (previews that were never started)
   const sessions = useLiveQuery(
     async () => {
@@ -40,10 +54,7 @@ export default function HistoryPage() {
     return (
       <div className="max-w-3xl mx-auto px-5 py-10 space-y-5">
         <div>
-          <p className="text-[12px] tracking-normal text-text-dim font-medium">
-            Your work
-          </p>
-          <h1 className="text-[2.125rem] font-medium tracking-[-0.03em] leading-[1] mt-1.5 text-text">
+          <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">
             History
           </h1>
         </div>
@@ -68,24 +79,33 @@ export default function HistoryPage() {
   return (
     <div className="max-w-3xl mx-auto px-5 py-6 space-y-6">
       <header>
-        <p className="text-[12px] tracking-normal text-text-dim font-medium">
-          Your work
-        </p>
-        <h1 className="text-[2.125rem] font-medium tracking-[-0.03em] leading-[1] mt-1.5 text-text">
+        <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">
           History
         </h1>
       </header>
 
+      {/* "Categories" was the second tile — the count of distinct category
+          values in your history, which goes to 6 and stops and never means
+          anything. Replaced with the streak, which is the number people
+          actually open this tab to see. */}
       <section className="grid grid-cols-2 gap-3">
         <StatTile value={totalWorkouts} label="Workouts done" accent />
-        <StatTile value={Object.keys(byCategory).length} label="Categories" />
+        <StatTile value={computeStreakDays(sessions)} label="Day streak" />
       </section>
+
+      <WeeklyVolume sessions={sessions} />
+
+      <StrengthTrend
+        sessions={sessions}
+        benchmarks={benchmarks ?? []}
+        profile={profile}
+      />
 
       <ConsistencyCalendar sessions={sessions} />
 
       {topCategories.length > 0 && (
         <section>
-          <h2 className="text-[12px] tracking-normal text-text-dim font-medium mb-3">
+          <h2 className={clsx(EYEBROW, "mb-3")}>
             Most trained
           </h2>
           <div className="space-y-2">
@@ -115,7 +135,7 @@ export default function HistoryPage() {
       )}
 
       <section>
-        <h2 className="text-[12px] tracking-normal text-text-dim font-medium mb-3">
+        <h2 className={clsx(EYEBROW, "mb-3")}>
           All sessions
         </h2>
         <div className="space-y-2">
@@ -165,19 +185,217 @@ export default function HistoryPage() {
 
 function StatTile({ value, label, accent }: { value: number; label: string; accent?: boolean }) {
   return (
-    <div className="border border-border-strong/40 bg-bg-elevated rounded-2xl p-4">
-      <div
-        className={clsx(
-          "font-normal tabular-nums leading-none tracking-tight text-5xl",
-          accent ? "text-accent" : "text-text"
-        )}
-      >
+    <div className="bg-bg-card rounded-2xl p-4">
+      <div className={clsx(STAT, "text-[2.75rem]", accent ? "text-accent" : "text-text")}>
         {value}
       </div>
-      <div className="text-[11px] tracking-normal text-text-dim mt-3 font-medium">
-        {label}
-      </div>
+      <div className={clsx(EYEBROW, "mt-3")}>{label}</div>
     </div>
+  );
+}
+
+// Sessions per week for the last 12 weeks. The consistency calendar below
+// answers "did I train on the 14th"; this answers "am I training more or
+// less than I was a month ago", which the page had no way to show.
+function WeeklyVolume({ sessions }: { sessions: Session[] }) {
+  const WEEKS = 12;
+  const thisMonday = startOfWeek(new Date(), { weekStartsOn: 1 });
+  const buckets = Array.from({ length: WEEKS }, (_, i) => {
+    const start = addDays(thisMonday, -(WEEKS - 1 - i) * 7);
+    const end = addDays(start, 7);
+    const from = format(start, "yyyy-MM-dd");
+    const to = format(end, "yyyy-MM-dd");
+    const count = sessions.filter(
+      (s) => s.finishedAt && s.date >= from && s.date < to
+    ).length;
+    return { start, count, isNow: i === WEEKS - 1 };
+  });
+  const peak = Math.max(1, ...buckets.map((b) => b.count));
+  const total = buckets.reduce((a, b) => a + b.count, 0);
+  if (total === 0) return null;
+  const avg = Math.round((total / WEEKS) * 10) / 10;
+
+  return (
+    <section className="bg-bg-card rounded-2xl p-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className={EYEBROW}>Sessions per week</span>
+        <span className="text-[11px] text-text-dim font-medium tabular-nums">
+          {avg}/wk average
+        </span>
+      </div>
+      <div className="flex items-end gap-1 h-20 mt-4">
+        {buckets.map((b, i) => (
+          <div
+            key={i}
+            className="flex-1 flex flex-col items-center justify-end gap-1.5 h-full"
+            title={`Week of ${format(b.start, "MMM d")} — ${b.count}`}
+          >
+            <div
+              className={clsx(
+                "w-full rounded-[3px] min-h-[2px]",
+                b.isNow ? "bg-accent" : b.count > 0 ? "bg-text/30" : "bg-text/[0.08]"
+              )}
+              style={{ height: `${Math.max(2, (b.count / peak) * 100)}%` }}
+            />
+          </div>
+        ))}
+      </div>
+      <div className={clsx(EYEBROW, "flex justify-between mt-2")}>
+        <span>{format(buckets[0].start, "MMM d")}</span>
+        <span>This week</span>
+      </div>
+    </section>
+  );
+}
+
+// Estimated 1RM over time, per tracked lift. This is the progression signal
+// the app was collecting and never showing: top sets were written to each
+// session, read back as a "last time" nudge, and otherwise discarded. A
+// chart is also the only reason to bother logging a top set at all.
+function StrengthTrend({
+  sessions,
+  benchmarks,
+  profile,
+}: {
+  sessions: Session[];
+  benchmarks: Benchmark[];
+  profile: Profile | undefined;
+}) {
+  // Same merged timeline the Benchmarks page draws — tested maxes and
+  // top-set estimates are one series, not two competing records.
+  const series = mergedStrengthSeries(sessions, benchmarks);
+  const lifts = Object.keys(series).filter((l) => series[l].length >= 2);
+  const [selected, setSelected] = useState<string | null>(null);
+
+  if (lifts.length === 0) {
+    // Sparse on purpose — an empty chart frame would imply something broke.
+    return (
+      <section className="bg-bg-card rounded-2xl p-4">
+        <div className={EYEBROW}>Strength trend</div>
+        <p className="text-xs text-text-muted leading-relaxed mt-2.5">
+          Log your top set on a bench, squat, deadlift, overhead press,
+          pull-up or dip and this tracks your estimated max over time. Two
+          sessions on the same lift and the line starts.
+        </p>
+      </section>
+    );
+  }
+
+  const lift = selected && series[selected] ? selected : lifts[0];
+  const points = series[lift];
+  const values = points.map((p) => p.oneRm);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  // Pad a flat series so a horizontal line sits mid-box instead of on an edge.
+  const span = max - min || Math.max(1, max * 0.1);
+  const lo = min - span * 0.25;
+  const hi = max + span * 0.25;
+  const W = 100;
+  const H = 40;
+  const coords = points.map((p, i) => ({
+    x: points.length === 1 ? W / 2 : (i / (points.length - 1)) * W,
+    y: H - ((p.oneRm - lo) / (hi - lo)) * H,
+    source: p.source,
+  }));
+  const line = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x} ${c.y}`).join(" ");
+  const area = `${line} L${coords[coords.length - 1].x} ${H} L${coords[0].x} ${H} Z`;
+  const first = values[0];
+  const last = values[values.length - 1];
+  const delta = Math.round((last - first) * 10) / 10;
+  const stored = profile?.maxes?.[lift as LiftId];
+  const appMax =
+    stored?.weight && stored.reps
+      ? Math.round(estimateOneRm(stored.weight, stored.reps) * 10) / 10
+      : null;
+
+  return (
+    <section className="bg-bg-card rounded-2xl p-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className={EYEBROW}>Strength trend</span>
+        <span
+          className={clsx(
+            "text-[11px] font-bold tabular-nums",
+            delta > 0 ? "text-success" : delta < 0 ? "text-text-muted" : "text-text-dim"
+          )}
+        >
+          {delta > 0 ? "+" : ""}
+          {delta} over {points.length} sessions
+        </span>
+      </div>
+
+      {/* The number the app prescribes against, not the newest raw point.
+          Session estimates are step-capped on their way into profile.maxes,
+          so the latest estimate can run ahead of it — printing that here
+          would mean History and Benchmarks quoting different current maxes,
+          which is the exact split this merge removes. */}
+      <div className="flex items-baseline gap-2 mt-3">
+        <span className={clsx(STAT, "text-[2rem] text-text")}>
+          {appMax ?? last}
+        </span>
+        <span className={EYEBROW}>{appMax !== null ? "current est. 1RM" : "est. 1RM"}</span>
+      </div>
+
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        className="w-full h-24 mt-3 overflow-visible"
+        aria-label={`${liftLabel(lift)} estimated one-rep max over time`}
+      >
+        <defs>
+          <linearGradient id="strengthFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d={area} fill="url(#strengthFill)" />
+        <path
+          d={line}
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+        {/* Tested maxes get a dot; estimates are just the line. Both live on
+            this axis, so the chart has to say which is which. */}
+        {coords.map((c, i) =>
+          c.source === "tested" ? (
+            <circle key={i} cx={c.x} cy={c.y} r="2.5" fill="var(--accent)" vectorEffect="non-scaling-stroke" />
+          ) : null
+        )}
+        <circle
+          cx={coords[coords.length - 1].x}
+          cy={coords[coords.length - 1].y}
+          r="2.5"
+          fill="var(--accent)"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <div className={clsx(EYEBROW, "flex justify-between mt-1")}>
+        <span>{format(parseISO(points[0].date), "MMM d")}</span>
+        <span>{format(parseISO(points[points.length - 1].date), "MMM d")}</span>
+      </div>
+
+      {lifts.length > 1 && (
+        <div className="flex flex-wrap gap-1.5 mt-4">
+          {lifts.map((l) => (
+            <button
+              key={l}
+              onClick={() => setSelected(l)}
+              className={clsx(
+                "text-[11px] font-medium px-3 py-1.5 rounded-full border",
+                l === lift
+                  ? "border-accent/60 bg-accent/10 text-text"
+                  : "border-border-strong text-text-muted hover:text-text"
+              )}
+            >
+              {liftLabel(l)}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

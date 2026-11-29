@@ -36,29 +36,29 @@ export default function BottomNav() {
                 : pathname.startsWith(item.href);
           const Icon = item.icon;
           return (
+            // Active state was a hairline-thin icon plus a 4px dot floating
+            // above it — easy to miss and visually unrelated to the item.
+            // Now the icon fills in and the whole label goes solid, which is
+            // what every tab bar worth copying does.
             <Link
               key={item.href}
               href={item.href}
+              aria-current={active ? "page" : undefined}
               className={clsx(
-                "relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] transition-colors",
+                "relative flex flex-col items-center justify-center gap-1.5 py-2.5",
+                "transition-[color,transform] duration-150 active:scale-[0.92]",
                 active ? "text-text" : "text-text-dim hover:text-text-muted"
               )}
             >
               <Icon className="w-[22px] h-[22px]" active={active} />
               <span
                 className={clsx(
-                  "font-medium tracking-wide",
-                  active && "text-text"
+                  "text-[10px] tracking-[0.06em]",
+                  active ? "font-bold" : "font-medium"
                 )}
               >
                 {item.label}
               </span>
-              {active && (
-                <span
-                  className="absolute top-1 w-1 h-1 rounded-full bg-accent"
-                  aria-hidden
-                />
-              )}
             </Link>
           );
         })}
@@ -67,42 +67,101 @@ export default function BottomNav() {
   );
 }
 
-function HomeIcon({ className, active }: { className?: string; active?: boolean }) {
+// Icons are drawn as solid shapes when active and strokes when not — the
+// standard tab-bar pair. Previously only the stroke width changed, from 1.5
+// to 2, which at 22px is nearly invisible.
+type IconProps = { className?: string; active?: boolean };
+
+function HomeIcon({ className, active }: IconProps) {
+  // Was a chevron sitting on a box that didn't read as a house at all.
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2 : 1.5} className={className}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M3 12L12 3l9 9M5 10v10a1 1 0 001 1h3v-6h6v6h3a1 1 0 001-1V10" />
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <path
+        d="M11.3 3.3a1 1 0 011.4 0l8 7.4a1 1 0 01.3.8V20a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1v-8.5a1 1 0 01.3-.8z"
+        fill={active ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth={active ? 0 : 1.6}
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
 
-function ChartIcon({ className, active }: { className?: string; active?: boolean }) {
+function ChartIcon({ className, active }: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2 : 1.5} className={className}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M3 3v18h18M7 14l4-4 3 3 5-7" />
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      {active ? (
+        <g fill="currentColor">
+          <rect x="3" y="13" width="4.5" height="8" rx="1.2" />
+          <rect x="9.75" y="8" width="4.5" height="13" rx="1.2" />
+          <rect x="16.5" y="4" width="4.5" height="17" rx="1.2" />
+        </g>
+      ) : (
+        <g fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+          <rect x="3" y="13" width="4.5" height="8" rx="1.2" />
+          <rect x="9.75" y="8" width="4.5" height="13" rx="1.2" />
+          <rect x="16.5" y="4" width="4.5" height="17" rx="1.2" />
+        </g>
+      )}
     </svg>
   );
 }
 
-function CalendarIcon({ className, active }: { className?: string; active?: boolean }) {
+function CalendarIcon({ className, active }: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2 : 1.5} className={className}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M8 3v3m8-3v3M3 9h18M5 5h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z" />
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <rect
+        x="3"
+        y="5"
+        width="18"
+        height="16"
+        rx="3"
+        fill={active ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth={active ? 0 : 1.6}
+      />
+      <path
+        d="M8 3v4M16 3v4M3 10h18"
+        fill="none"
+        stroke={active ? "var(--bg)" : "currentColor"}
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
 
-function StackIcon({ className, active }: { className?: string; active?: boolean }) {
+function StackIcon({ className, active }: IconProps) {
+  // Three equal lines read as a hamburger menu, not as a stack of blocks.
+  // Layered plates say "a library of programmes".
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2 : 1.5} className={className}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h10" />
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <g
+        fill={active ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      >
+        <path d="M12 3l9 4.5-9 4.5-9-4.5z" />
+        <path d="M3 12.5l9 4.5 9-4.5" fill="none" />
+        <path d="M3 17l9 4.5 9-4.5" fill="none" />
+      </g>
     </svg>
   );
 }
 
-function UserIcon({ className, active }: { className?: string; active?: boolean }) {
+function UserIcon({ className, active }: IconProps) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2 : 1.5} className={className}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6" />
+    <svg viewBox="0 0 24 24" className={className} aria-hidden>
+      <g
+        fill={active ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth={active ? 0 : 1.6}
+        strokeLinecap="round"
+      >
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 20.5C4 16.5 7.6 14 12 14s8 2.5 8 6.5a.9.9 0 01-.9.5H4.9a.9.9 0 01-.9-.5z" />
+      </g>
     </svg>
   );
 }

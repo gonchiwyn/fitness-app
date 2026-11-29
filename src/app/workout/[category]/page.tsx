@@ -5,10 +5,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
 import clsx from "clsx";
-import { db, getProfile } from "@/lib/db";
+import { db, getProfile, saveProfile } from "@/lib/db";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import { findSwapAlternatives, generateWorkout } from "@/lib/generator";
 import { EXERCISES, getExercise } from "@/lib/data/exercises";
+import { EYEBROW, MODAL_BACKDROP, MODAL_PANEL, STAT } from "@/lib/ui";
+import { categoryColor } from "@/lib/categoryTheme";
+import { maxesFromSession, type MaxUpdate } from "@/lib/progression";
 import {
   BENCHMARK_META,
   CATEGORIES,
@@ -252,6 +255,8 @@ export default function WorkoutForCategory({
   const [corePickerOpen, setCorePickerOpen] = useState(false);
   // When true, all collapsible blocks force expand — used for Print/PDF export
   const [printExpandAll, setPrintExpandAll] = useState(false);
+  // Strength estimates moved by finishing this session, shown once.
+  const [maxUpdates, setMaxUpdates] = useState<MaxUpdate[]>([]);
 
   useEffect(() => {
     if (!validCat) return;
@@ -355,6 +360,17 @@ export default function WorkoutForCategory({
     };
     setSession(next);
     await db.sessions.put(next);
+
+    // Feed any logged top sets back into the stored strength estimates, so
+    // next week's weight targets move with the athlete instead of staying
+    // pinned to whatever was typed during onboarding. Surfaced, not silent —
+    // these numbers drive what the app tells you to lift.
+    const { maxes, updates } = maxesFromSession(next, profile);
+    if (updates.length > 0) {
+      await saveProfile({ maxes });
+      setProfile({ ...profile, maxes });
+      setMaxUpdates(updates);
+    }
     // Stay on the page — the rating prompt shows in place of the button
   };
 
@@ -460,22 +476,29 @@ export default function WorkoutForCategory({
           </div>
         </div>
 
+        {/* Category, date and duration were three stacked lines around a
+            32px title — close to 150px of masthead before any training
+            content. Folded into one eyebrow above the name. */}
         <div>
-          <div className="text-[12px] tracking-normal text-accent font-medium flex items-center gap-2">
-            <span>{CATEGORY_LABELS[cat]}</span>
+          <div className={clsx(EYEBROW, "flex items-center gap-1.5")}>
+            <span style={{ color: categoryColor(cat).solid }}>
+              {CATEGORY_LABELS[cat]}
+            </span>
+            <span>·</span>
+            <span>{format(parseDateOnly(session.date), "EEE MMM d")}</span>
+            {session.modifiers?.timeMinutes ? (
+              <>
+                <span>·</span>
+                <span>{session.modifiers.timeMinutes} min</span>
+              </>
+            ) : null}
             {session.finishedAt && (
-              <span className="text-success font-normal normal-case tracking-normal text-xs">
-                · Done
-              </span>
+              <span className="text-success">· Done</span>
             )}
           </div>
-          <h1 className="text-[2rem] font-semibold mt-2 leading-[1.1] tracking-tight text-text">
+          <h1 className="text-[1.75rem] font-extrabold mt-2 leading-[1.05] tracking-[-0.035em] text-text">
             {session.name.split(" — ")[1] ?? session.name}
           </h1>
-          <div className="text-sm text-text-muted mt-1.5">
-            {format(parseDateOnly(session.date), "EEEE, MMM d")}
-            {session.modifiers?.timeMinutes ? ` · ${session.modifiers.timeMinutes} min` : ""}
-          </div>
         </div>
 
       </header>
@@ -594,6 +617,34 @@ export default function WorkoutForCategory({
 
       {/* PRIMARY CTA — one button. Done, then rate, or discard. */}
       <div className="pt-4 no-print space-y-3">
+        {/* What finishing this session changed about your strength estimates.
+            These drive every future weight target, so they get said out loud
+            rather than updated behind your back. */}
+        {maxUpdates.length > 0 && (
+          <div className="rounded-2xl bg-bg-card p-4 space-y-2">
+            <div className={EYEBROW}>Strength estimate updated</div>
+            {maxUpdates.map((u) => (
+              <div
+                key={u.lift}
+                className="flex items-baseline justify-between gap-3 text-sm"
+              >
+                <span className="text-text-muted">{u.label}</span>
+                <span className={clsx(STAT, "text-[15px] text-text")}>
+                  {u.fromOneRm > 0 && (
+                    <span className="text-text-dim font-normal">
+                      {u.fromOneRm} →{" "}
+                    </span>
+                  )}
+                  {u.toOneRm} {profile.units}
+                </span>
+              </div>
+            ))}
+            <p className="text-[11px] text-text-dim leading-relaxed pt-1">
+              Estimated 1RM, from your top set and how hard it felt. Future
+              weight targets follow this.
+            </p>
+          </div>
+        )}
         {session.finishedAt && !session.rating ? (
           <>
             {/* Single toggle button — tap to undo. Replaces the old static
@@ -656,7 +707,7 @@ export default function WorkoutForCategory({
             )}
             <button
               onClick={finish}
-              className="w-full bg-accent text-bg font-semibold py-4 rounded-full text-base tracking-tight hover:bg-accent-dim transition-colors"
+              className="w-full bg-action text-action-text font-semibold py-4 rounded-full text-base tracking-tight hover:opacity-90 transition-colors"
             >
               I did this ✓
             </button>
@@ -703,18 +754,32 @@ function TodayShapeStrip({
   onApply: (m: WorkoutModifiers) => Promise<void> | void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [phaseOpen, setPhaseOpen] = useState(false);
   return (
     <section className="no-print space-y-3">
+      {/* One line, not a card. The phase description is the same sentence
+          every session of a phase — worth reading once, not six times a week
+          at the top of every workout, which is what a three-line bordered
+          card above the first exercise amounted to. It's one tap away. */}
       {phase && (
-        <div className="px-3.5 py-2.5 rounded-xl border border-border-strong/40 bg-bg-elevated">
-          <div className="text-[11px] tracking-normal text-text-dim font-medium">
-            Week {phase.weekInCycle}/{totalWeeks}
-          </div>
-          <div className="text-[13px] font-medium text-accent leading-tight truncate mt-1">
-            {phase.label}
-          </div>
-          <p className="text-[12px] text-text-muted leading-relaxed mt-2">{phase.description}</p>
-        </div>
+        <button
+          onClick={() => setPhaseOpen((v) => !v)}
+          className="w-full text-left"
+        >
+          <span className={clsx(EYEBROW, "inline-flex items-center gap-1.5")}>
+            <span>
+              Week {phase.weekInCycle}/{totalWeeks}
+            </span>
+            <span>·</span>
+            <span className="text-accent">{phase.label}</span>
+            <span className="text-text-dim">{phaseOpen ? "▴" : "▾"}</span>
+          </span>
+          {phaseOpen && (
+            <p className="text-[12px] text-text-muted leading-relaxed mt-2">
+              {phase.description}
+            </p>
+          )}
+        </button>
       )}
       {philosophy && (
         <p className="text-[12px] text-text-dim leading-relaxed italic">
@@ -849,6 +914,71 @@ function BlockCard({
     !isWarmup &&
     !isCooldown;
 
+  // A split template is one exercise per block, so the block wrapper was pure
+  // overhead: a title, a scheme line that repeats the exercise's own sets ×
+  // reps, a collapse chevron for a single row, and a sets counter — roughly
+  // 200px of chrome around 40px of content, stacked seven times. When there's
+  // only one exercise the block header has nothing to say that the exercise
+  // row doesn't, so it goes away and the block's role name becomes the
+  // eyebrow on the sets counter.
+  const isSingle =
+    block.prescriptions.length === 1 && !isWarmup && !isCooldown && !isCore;
+
+  if (isSingle) {
+    const p = block.prescriptions[0];
+    // "Main Compound (Horizontal)" overflows a 10px tracked eyebrow sharing
+    // its row with the counter, and the parenthetical is already answered by
+    // the exercise name directly underneath it.
+    const roleLabel = block.title.replace(/\s*\([^)]*\)\s*$/, "");
+    const showAdjuster =
+      category !== "cardio" &&
+      !isCardioShapedBlock(block) &&
+      mode !== "for_time" &&
+      mode !== "amrap";
+    return (
+      <section className="bg-bg-card rounded-2xl px-4 py-3 print-block">
+        {showAdjuster ? (
+          <BlockRoundsAdjuster
+            block={block}
+            isGrouped={false}
+            titleOverride={roleLabel}
+            flush
+            onUpdate={onUpdate}
+          />
+        ) : (
+          <div className={clsx(EYEBROW, "truncate")}>{roleLabel}</div>
+        )}
+        {block.note && (
+          <div className="text-xs text-text-muted leading-relaxed mt-2">
+            {block.note}
+          </div>
+        )}
+        <div className="mt-1">
+          <ExerciseCard
+            prescription={p}
+            blockMode={mode}
+            position={0}
+            totalInGroup={1}
+            isWarmup={false}
+            isCooldown={false}
+            isCore={false}
+            category={category}
+            units={units}
+            durationOnly={isCardioShapedBlock(block) && p.prescribedSets === 1}
+            forceExpanded={forceExpanded}
+            availableEquipment={availableEquipment}
+            usedInSession={usedInSession}
+            onSwap={(newId) => onSwap(0, newId)}
+            onSkip={() => onSkip(0)}
+            onUpdate={(nextPresc) =>
+              onUpdate({ ...block, prescriptions: [nextPresc] })
+            }
+          />
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="bg-bg-card rounded-2xl overflow-hidden print-block">
       <button
@@ -939,14 +1069,13 @@ function BlockCard({
           {/* For-Time blocks show the time-trial semantics instead of a
               rounds counter. The point isn't how many rounds you did — it's
               the stopwatch. */}
+          {/* "Start a stopwatch" used to sit here as accent-coloured text
+              that looked like a button and did nothing — the app has no
+              timer. Stating the format is honest; implying a control that
+              doesn't exist isn't. */}
           {mode === "for_time" && !isWarmup && !isCooldown && (
-            <div className="px-4 pt-3 flex items-center justify-between gap-3">
-              <span className="text-[11px] tracking-normal text-text-dim font-medium">
-                One round · for time
-              </span>
-              <span className="text-[11px] tracking-normal text-accent font-medium">
-                Start a stopwatch
-              </span>
+            <div className="px-4 pt-3">
+              <span className={EYEBROW}>One round · for time</span>
             </div>
           )}
 
@@ -999,6 +1128,7 @@ function BlockCard({
                     // 1 × 20 min Z2") should read as "20 min Z2 · duration"
                     // instead of the strength-coded "SETS × REPS".
                     durationOnly={isCardioShapedBlock(block) && p.prescribedSets === 1}
+                    forceExpanded={forceExpanded}
                     availableEquipment={availableEquipment}
                     usedInSession={usedInSession}
                     onSwap={(newId) => onSwap(pi, newId)}
@@ -1231,16 +1361,23 @@ function TopSetAutoreg({
 function BlockRoundsAdjuster({
   block,
   isGrouped,
+  // A single-exercise block has no separate header, so the adjuster carries
+  // the block's role name ("Main Compound") on its left instead of the
+  // generic "Sets done", and sits flush rather than inset.
+  titleOverride,
+  flush,
   onUpdate,
 }: {
   block: LoggedBlock;
   isGrouped: boolean;
+  titleOverride?: string;
+  flush?: boolean;
   onUpdate: (b: LoggedBlock) => void;
 }) {
   // All prescriptions in a block usually share the same set count. Pick the
   // first as the display source; the adjust delta applies to all of them.
   const current = block.prescriptions[0]?.prescribedSets ?? 1;
-  const label = isGrouped ? "Rounds done" : "Sets done";
+  const label = titleOverride ?? (isGrouped ? "Rounds done" : "Sets done");
   const bump = (delta: number) => {
     const next = Math.max(1, Math.min(10, current + delta));
     if (next === current) return;
@@ -1251,10 +1388,13 @@ function BlockRoundsAdjuster({
     onUpdate({ ...block, prescriptions: nextPrescriptions });
   };
   return (
-    <div className="px-4 pt-3 flex items-center justify-between gap-3 no-print">
-      <div className="text-[10px] tracking-normal text-text-dim font-semibold">
-        {label}
-      </div>
+    <div
+      className={clsx(
+        "flex items-center justify-between gap-3 no-print",
+        flush ? "" : "px-4 pt-3"
+      )}
+    >
+      <div className={clsx(EYEBROW, "truncate")}>{label}</div>
       <div className="flex items-center gap-2">
         <button
           onClick={() => bump(-1)}
@@ -1292,6 +1432,7 @@ function ExerciseCard({
   hideRestStat,
   hideSetsCount,
   durationOnly,
+  forceExpanded,
   availableEquipment,
   usedInSession,
   onSwap,
@@ -1318,12 +1459,22 @@ function ExerciseCard({
   // 20 min Z2"). The big stat is just the reps with a DURATION label —
   // no "1 ×" prefix, no sets×reps microcopy.
   durationOnly?: boolean;
+  // Print force-expands every exercise — a printed sheet has no taps.
+  forceExpanded?: boolean;
   availableEquipment: Set<string>;
   usedInSession: Set<string>;
   onSwap: (newExerciseId: string) => void;
   onSkip: () => void;
   onUpdate: (next: LoggedPrescription) => void;
 }) {
+  // Collapsed by default. A session is a reference sheet you scan first and
+  // drill into second — but every exercise rendered its full detail at once
+  // (big stat row, autoreg panel, notes, cues, how-to, swap buttons), so a
+  // seven-exercise push day was roughly 3000px of scroll and you could never
+  // see what the session actually was. Collapsed, the whole thing fits on
+  // one screen; the detail is one tap away and nothing was removed.
+  const [open, setOpen] = useState(false);
+  const expanded = open || forceExpanded;
   const [showSwaps, setShowSwaps] = useState(false);
   const [showHowTo, setShowHowTo] = useState(false);
   const [showBenchmarkLog, setShowBenchmarkLog] = useState(false);
@@ -1367,123 +1518,139 @@ function ExerciseCard({
     ? `${position + 1}.`
     : null;
 
+  // What the collapsed row shows on the right — the thing you actually came
+  // to read. The three Stat blocks at text-2xl were the single biggest space
+  // consumer on the page; condensed here to one line of prescription plus a
+  // quiet line of RPE/rest underneath.
+  const prescriptionText =
+    durationOnly || hideSetsCount
+      ? String(prescription.prescribedReps)
+      : `${prescription.prescribedSets} × ${prescription.prescribedReps}`;
+  const metaBits = [
+    prescription.rpe !== undefined ? `RPE ${prescription.rpe}` : null,
+    prescription.rest && !hideRestStat && !isZeroRest(prescription.rest)
+      ? `rest ${prescription.rest}`
+      : null,
+    durationOnly ? "duration" : hideSetsCount ? "per round" : null,
+  ].filter(Boolean);
+
   return (
     <div className={clsx(isGrouped && "pl-5")}>
-      {/* Top: Name + position label + swap */}
-      <div className="flex items-start justify-between gap-3 mb-2">
-        <div className="flex items-baseline gap-2 flex-1 min-w-0">
-          {letter && (
-            <span className="text-accent font-bold text-sm tabular-nums shrink-0">{letter}</span>
-          )}
-          <div className="flex-1 min-w-0">
-            <div className="text-xl font-bold leading-tight">{exercise.name}</div>
+      {/* Collapsed row — name, prescription, and the load nudge if there is
+          one. Everything else waits behind the tap. */}
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="w-full text-left flex items-start gap-3 py-1.5"
+        aria-expanded={expanded}
+      >
+        {letter && (
+          <span className="text-accent font-bold text-sm tabular-nums shrink-0 pt-0.5">
+            {letter}
+          </span>
+        )}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-[15px] font-bold leading-snug text-text truncate">
+              {exercise.name}
+            </span>
+            <span className={clsx(STAT, "text-[15px] text-text shrink-0")}>
+              {prescriptionText}
+            </span>
           </div>
+          {metaBits.length > 0 && (
+            <div className={clsx(EYEBROW, "mt-1.5")}>{metaBits.join(" · ")}</div>
+          )}
+          {/* The load nudge stays visible collapsed — "last time 60kg @ 7,
+              try 62.5" is the most actionable line on the card, and hiding
+              it behind a tap would mean nobody sees it. */}
+          {prescription.loadHint && (
+            <div className="text-xs text-accent font-medium mt-1.5">
+              {prescription.loadHint}
+            </div>
+          )}
         </div>
-        {!isWarmup && !isCooldown && (
-          <div className="flex items-center gap-1 shrink-0 no-print">
-            {swapIds.length > 0 && (
+        <svg
+          className={clsx(
+            "w-4 h-4 text-text-dim shrink-0 mt-1 transition-transform no-print",
+            expanded && "rotate-180"
+          )}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      {expanded && (
+        <div className="pb-1">
+          {/* Top-set autoregulation: only on the tracked compound lifts, only
+              outside warmup/cooldown. Lets the user log today's top set. */}
+          {!isWarmup && !isCooldown && TRACKED_LIFT_IDS.has(prescription.exerciseId) && (
+            <TopSetAutoreg
+              prescription={prescription}
+              units={units}
+              onUpdate={onUpdate}
+            />
+          )}
+
+          {/* Prescription notes */}
+          {prescription.prescriptionNotes && (
+            <div className="text-xs text-text-muted italic mb-1.5">
+              {prescription.prescriptionNotes}
+            </div>
+          )}
+
+          {/* Form cues */}
+          {exercise.cues && exercise.cues.length > 0 && (
+            <div className="text-xs text-text-dim leading-snug">
+              {exercise.cues.join(" · ")}
+            </div>
+          )}
+
+          {/* How-to expandable for complex movements */}
+          {exercise.howTo && (
+            <div className="mt-2">
               <button
-                onClick={() => setShowSwaps((s) => !s)}
-                className="text-[10px] text-text-dim hover:text-accent px-2 py-1 rounded border border-border"
-                aria-label="Swap exercise"
-                title="Swap exercise"
+                onClick={() => setShowHowTo((s) => !s)}
+                className="text-[11px] text-accent hover:underline"
               >
-                ⇄
+                {showHowTo ? "Hide" : "How to →"}
               </button>
-            )}
-            <button
-              onClick={() => {
-                if (confirm(`Skip ${getExercise(prescription.exerciseId).name} today?`)) {
-                  onSkip();
-                }
-              }}
-              className="text-[10px] text-text-dim hover:text-accent px-2 py-1 rounded border border-border"
-              aria-label="Not today — skip this exercise"
-              title="Not today"
-            >
-              Not today
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Big stat row: SETS × REPS · REST · RPE */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-2">
-        <Stat
-          big={
-            durationOnly || hideSetsCount
-              ? String(prescription.prescribedReps)
-              : `${prescription.prescribedSets} × ${prescription.prescribedReps}`
-          }
-          label={
-            durationOnly ? "duration"
-            : hideSetsCount ? "per round"
-            : "sets × reps"
-          }
-        />
-        {prescription.rest && !hideRestStat && !isZeroRest(prescription.rest) && (
-          <Stat
-            big={prescription.rest}
-            label={totalInGroup === 1 ? "rest between sets" : "rest"}
-          />
-        )}
-        {prescription.rpe !== undefined && (
-          <Stat
-            big={`RPE ${prescription.rpe}`}
-            label=""
-            muted
-          />
-        )}
-      </div>
-
-      {/* Load hint */}
-      {prescription.loadHint && (
-        <div className="text-sm text-accent font-medium mb-1.5">
-          {prescription.loadHint}
-        </div>
-      )}
-
-      {/* Top-set autoregulation: only on the tracked compound lifts, only
-          outside warmup/cooldown. Shows last session's weight × RPE as a
-          nudge and lets the user log today's number inline. */}
-      {!isWarmup && !isCooldown && TRACKED_LIFT_IDS.has(prescription.exerciseId) && (
-        <TopSetAutoreg
-          prescription={prescription}
-          units={units}
-          onUpdate={onUpdate}
-        />
-      )}
-
-      {/* Prescription notes */}
-      {prescription.prescriptionNotes && (
-        <div className="text-xs text-text-muted italic mb-1.5">
-          {prescription.prescriptionNotes}
-        </div>
-      )}
-
-      {/* Form cues */}
-      {exercise.cues && exercise.cues.length > 0 && (
-        <div className="text-xs text-text-dim leading-snug">
-          {exercise.cues.join(" · ")}
-        </div>
-      )}
-
-      {/* How-to expandable for complex movements */}
-      {exercise.howTo && (
-        <div className="mt-2">
-          <button
-            onClick={() => setShowHowTo((s) => !s)}
-            className="text-[11px] text-accent hover:underline"
-          >
-            {showHowTo ? "Hide" : "How to →"}
-          </button>
-          {showHowTo && (
-            <p className="text-xs text-text-muted leading-relaxed mt-2 bg-bg-card rounded-lg p-3">
-              {exercise.howTo}
-            </p>
+              {showHowTo && (
+                <p className="text-xs text-text-muted leading-relaxed mt-2 bg-bg-elevated rounded-xl p-3">
+                  {exercise.howTo}
+                </p>
+              )}
+            </div>
           )}
-        </div>
-      )}
+
+          {/* Swap / skip moved out of the title row — they were competing for
+              width with the exercise name on a 375px screen. */}
+          {!isWarmup && !isCooldown && (
+            <div className="flex items-center gap-2 mt-3 no-print">
+              {swapIds.length > 0 && (
+                <button
+                  onClick={() => setShowSwaps((s) => !s)}
+                  className="text-[11px] text-text-muted hover:text-text px-3 py-1.5 rounded-full border border-border-strong transition-colors"
+                >
+                  ⇄ Swap
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  if (confirm(`Skip ${getExercise(prescription.exerciseId).name} today?`)) {
+                    onSkip();
+                  }
+                }}
+                className="text-[11px] text-text-muted hover:text-text px-3 py-1.5 rounded-full border border-border-strong transition-colors"
+              >
+                Not today
+              </button>
+            </div>
+          )}
 
       {/* Inline benchmark log — only for Test-category exercises with a mapping */}
       {benchmarkType && (
@@ -1521,7 +1688,7 @@ function ExerciseCard({
                 <button
                   onClick={saveBenchmark}
                   disabled={!benchmarkValue}
-                  className="h-10 px-5 rounded-full bg-accent text-bg font-semibold text-sm disabled:bg-transparent disabled:border disabled:border-border-strong/40 disabled:text-text-dim hover:bg-accent-dim transition-colors"
+                  className="h-10 px-5 rounded-full bg-action text-action-text font-semibold text-sm disabled:bg-transparent disabled:border disabled:border-border-strong/40 disabled:text-text-dim hover:opacity-90 transition-colors"
                 >
                   Save
                 </button>
@@ -1540,48 +1707,32 @@ function ExerciseCard({
         </div>
       )}
 
-      {/* Swap UI */}
-      {showSwaps && (
-        <div className="mt-3 p-3 bg-bg-card rounded-lg space-y-1.5 no-print">
-          <div className="text-[10px] tracking-normal text-text-dim font-semibold">
-            Alternatives — same pattern, your equipment
-          </div>
-          {swapIds.map((id) => {
-            const ex = EXERCISES.find((e) => e.id === id);
-            if (!ex) return null;
-            return (
-              <button
-                key={id}
-                onClick={() => {
-                  onSwap(id);
-                  setShowSwaps(false);
-                }}
-                className="w-full text-left px-3 py-2 rounded-md hover:bg-bg-card text-sm flex items-center justify-between"
-              >
-                <span>{ex.name}</span>
-                <span className="text-[10px] text-text-dim">{ex.equipment[0]}</span>
-              </button>
-            );
-          })}
+          {/* Swap UI */}
+          {showSwaps && (
+            <div className="mt-3 p-3 bg-bg-elevated rounded-xl space-y-1 no-print">
+              <div className={EYEBROW}>
+                Alternatives — same pattern, your equipment
+              </div>
+              {swapIds.map((id) => {
+                const ex = EXERCISES.find((e) => e.id === id);
+                if (!ex) return null;
+                return (
+                  <button
+                    key={id}
+                    onClick={() => {
+                      onSwap(id);
+                      setShowSwaps(false);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-bg-card text-sm flex items-center justify-between transition-colors"
+                  >
+                    <span>{ex.name}</span>
+                    <span className="text-[10px] text-text-dim">{ex.equipment[0]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
-
-    </div>
-  );
-}
-
-function Stat({ big, label, muted }: { big: string; label: string; muted?: boolean }) {
-  return (
-    <div className="leading-tight">
-      <div className={clsx(
-        "tabular-nums font-bold",
-        label === "" ? "text-base" : "text-2xl",
-        muted ? "text-text-muted" : "text-text"
-      )}>
-        {big}
-      </div>
-      {label && (
-        <div className="text-[9px] tracking-normal text-text-dim mt-0.5">{label}</div>
       )}
     </div>
   );
@@ -1600,11 +1751,11 @@ function CoreFocusPicker({
   const options: CoreFocus[] = ["off", "protection", "aesthetic", "both"];
   return (
     <div
-      className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-4"
+      className={MODAL_BACKDROP}
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-strong/50 rounded-2xl p-5 max-w-md w-full"
+        className={MODAL_PANEL}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-5">
@@ -1612,7 +1763,7 @@ function CoreFocusPicker({
             <div className="text-[11px] tracking-normal text-text-dim font-medium">
               Today
             </div>
-            <h3 className="text-xl font-medium tracking-[-0.02em] tracking-tight text-text mt-1">Core focus</h3>
+            <h3 className="text-xl font-bold tracking-[-0.025em] text-text mt-1.5">Core focus</h3>
           </div>
           <button onClick={onClose} className="text-text-dim text-2xl leading-none hover:text-text" aria-label="Close">×</button>
         </div>
@@ -1651,6 +1802,7 @@ function workoutToSession(w: Workout): Session {
     influences: w.influences,
     modifiers: w.modifiers,
     phase: w.phase,
+    estimatedDurationMin: w.estimatedDurationMin,
     blocks: w.blocks.map((b) => ({
       title: b.title,
       scheme: b.scheme,

@@ -1,5 +1,7 @@
 "use client";
 
+import { EYEBROW, MODAL_BACKDROP, MODAL_PANEL } from "@/lib/ui";
+import { categoryColor } from "@/lib/categoryTheme";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
@@ -89,19 +91,17 @@ export default function DayPreviewModal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-4"
+      className={MODAL_BACKDROP}
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-strong/50 rounded-2xl p-5 max-w-md w-full max-h-[85vh] overflow-y-auto"
+        className={MODAL_PANEL}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-5">
           <div>
-            <div className="text-[11px] tracking-normal text-accent font-medium">
-              Preview
-            </div>
-            <h3 className="text-xl font-medium tracking-[-0.02em] tracking-tight text-text mt-1">
+            <div className={EYEBROW}>Preview</div>
+            <h3 className="text-xl font-bold tracking-[-0.025em] text-text mt-1.5">
               {dayLabel}
             </h3>
           </div>
@@ -128,10 +128,10 @@ export default function DayPreviewModal({
           // peek modal. The user already knows what Push Day looks like —
           // they don't want to read 8 block breakdowns here.
           <div className="space-y-3">
-            <div className="text-[11px] tracking-normal text-text-dim font-medium">
+            <div className={EYEBROW} style={{ color: categoryColor(day.category).solid }}>
               {CATEGORY_LABELS[day.category]}
             </div>
-            <div className="text-xl font-medium tracking-[-0.02em] text-text leading-tight">
+            <div className="text-xl font-bold tracking-[-0.025em] text-text leading-tight">
               {cleanWorkoutName(workout.name, CATEGORY_LABELS[day.category])}
             </div>
             {workout.philosophy && (
@@ -159,14 +159,14 @@ export default function DayPreviewModal({
           {isPast && onLog ? (
             <button
               onClick={onLog}
-              className="block text-center w-full bg-accent text-bg rounded-full py-3 text-sm font-semibold hover:bg-accent-dim transition-colors"
+              className="block text-center w-full bg-action text-action-text rounded-full py-3 text-sm font-semibold hover:opacity-90 transition-colors"
             >
               Log what I did
             </button>
           ) : day && day.category === "sport" ? (
             <Link
               href="/workout"
-              className="block text-center w-full bg-accent text-bg rounded-full py-3 text-sm font-semibold hover:bg-accent-dim transition-colors"
+              className="block text-center w-full bg-action text-action-text rounded-full py-3 text-sm font-semibold hover:opacity-90 transition-colors"
               onClick={onClose}
             >
               Log a sport
@@ -178,7 +178,7 @@ export default function DayPreviewModal({
                   ? `/workout/${day.category}?template=${day.templateId}&date=${date}`
                   : `/workout/${day.category}?date=${date}`
               }
-              className="block text-center w-full bg-accent text-bg rounded-full py-3 text-sm font-semibold hover:bg-accent-dim transition-colors"
+              className="block text-center w-full bg-action text-action-text rounded-full py-3 text-sm font-semibold hover:opacity-90 transition-colors"
               onClick={onClose}
             >
               Open workout

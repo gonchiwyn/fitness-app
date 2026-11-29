@@ -48,7 +48,7 @@ function PlanDetail({ preset }: { preset: BlockPreset }) {
         <p className="text-[12px] tracking-normal text-accent font-medium">
           Training block
         </p>
-        <h1 className="text-[2.125rem] font-medium tracking-[-0.03em] leading-[1.05] mt-1.5 text-text">
+        <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">
           {preset.name}
         </h1>
         <p className="text-text-muted text-sm mt-3 leading-relaxed">{preset.tagline}</p>
@@ -144,7 +144,7 @@ function PlanDetail({ preset }: { preset: BlockPreset }) {
 
       <Link
         href={`/plan?pick=1&target=${encodeURIComponent(preset.focusName)}`}
-        className="block w-full text-center bg-accent text-bg rounded-full py-3.5 text-sm font-semibold hover:bg-accent-dim transition-colors"
+        className="block w-full text-center bg-action text-action-text rounded-full py-3.5 text-sm font-semibold hover:opacity-90 transition-colors"
       >
         Make this my block
       </Link>

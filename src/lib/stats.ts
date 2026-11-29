@@ -75,6 +75,12 @@ export type Stats = {
   km: number;
   kmByIntensity: { easy: number; moderate: number; hard: number };
   minutes: number;
+  // How much of the above is actually recorded rather than derived, so the
+  // UI can say "planned" instead of implying a stopwatch and a GPS it
+  // doesn't have. Nothing times a session, and distance is parsed out of
+  // prescriptions, so in practice these are usually 0.
+  measuredMinutes: number;
+  loggedKm: number;
   streakDays: number;
   periodDays: number;
 };
@@ -85,12 +91,16 @@ export type Stats = {
 // modality is anchored to the user's running Z2 pace; bike and row are
 // faster in km/hr terms by roughly stable ratios. These ratios are rough
 // Z2-pace norms for a general-fitness adult; good enough for estimation.
-type CardioModality = "run" | "bike" | "row" | "mixed";
+type CardioModality = "run" | "bike" | "row" | "swim" | "mixed";
 
 const CARDIO_SPEED_RATIO: Record<CardioModality, number> = {
   run: 1,       // baseline = user's running Z2 pace
   bike: 2,      // Z2 biking is roughly 2× running speed (km/hr)
   row: 1.3,     // Z2 rowing is roughly 1.3× running speed
+  // Swimming is far slower than running in km/hr — roughly 2.8 km/h against
+  // 10-11 km/h. It was in the distance-exercise set but had no ratio, so it
+  // fell through to "mixed" and a 30-minute swim was counted as 5 km.
+  swim: 0.26,
   mixed: 1,     // default to running pace if we can't tell
 };
 
@@ -163,6 +173,7 @@ export function estimateKmForSession(session: Session, profile: Profile | null |
         p.exerciseId === "run" || p.exerciseId === "sprint" ? CARDIO_SPEED_RATIO.run
         : p.exerciseId === "easy_bike" || p.exerciseId === "bike_erg" ? CARDIO_SPEED_RATIO.bike
         : p.exerciseId === "easy_row" || p.exerciseId === "row_500" || p.exerciseId === "row_2k" || p.exerciseId === "ski_erg" ? CARDIO_SPEED_RATIO.row
+        : p.exerciseId === "swim" || p.exerciseId === "swim_easy" ? CARDIO_SPEED_RATIO.swim
         : CARDIO_SPEED_RATIO.mixed;
       km += minutes / (runPace / ratio);
     }
@@ -226,14 +237,36 @@ export function computeStreakDays(sessions: Session[], today: Date = new Date())
   return streak;
 }
 
-/** Rough duration in minutes for a single session. Priority:
- *  1) real elapsed (finishedAt - startedAt) if plausibly in session range,
- *  2) sum of cardio prescription minutes (for cardio only),
- *  3) category default. */
-function sessionDurationMinutes(s: Session): number {
+/**
+ * Duration in minutes for a single session, and how that number was arrived
+ * at. The source matters: the app does not time workouts, so "hours trained"
+ * is a planned figure, and a UI that says otherwise is lying.
+ *
+ * Priority:
+ *  1) real elapsed, when it's plausible;
+ *  2) the duration the session was BUILT for (generator output, after the
+ *     user's time modifier);
+ *  3) summed cardio prescription minutes;
+ *  4) a category default.
+ *
+ * (2) used to be missing entirely — workoutToSession dropped the field — so
+ * nearly every session landed on (4), a flat 45 minutes. And (1) could never
+ * fire: startedAt is only ever written inside finish(), as
+ * `session.startedAt ?? now`, at the same instant as finishedAt. Elapsed was
+ * always 0, always failed the plausibility check, and the "hours trained"
+ * figure was a session count multiplied by a constant.
+ */
+export type DurationSource = "measured" | "planned" | "prescribed" | "default";
+
+export function sessionDuration(s: Session): { minutes: number; source: DurationSource } {
   if (s.finishedAt && s.startedAt) {
     const elapsedMin = (s.finishedAt - s.startedAt) / 60000;
-    if (elapsedMin >= 10 && elapsedMin <= 180) return elapsedMin;
+    if (elapsedMin >= 10 && elapsedMin <= 180) {
+      return { minutes: elapsedMin, source: "measured" };
+    }
+  }
+  if (s.estimatedDurationMin && s.estimatedDurationMin > 0) {
+    return { minutes: s.estimatedDurationMin, source: "planned" };
   }
   if (s.category === "cardio") {
     let m = 0;
@@ -242,14 +275,16 @@ function sessionDurationMinutes(s: Session): number {
         m += parseMinutesFromReps(p.prescribedReps) * (p.prescribedSets ?? 1);
       }
     }
-    if (m > 0) return m;
+    if (m > 0) return { minutes: m, source: "prescribed" };
   }
-  // Category defaults — rough but useful for Spotify-Wrapped stats.
-  if (s.category === "stretching" || s.category === "recovery" || s.category === "core") return 20;
-  if (s.category === "burn") return 30;
-  if (s.category === "sport") return 60;
-  return 45; // strength/hypertrophy/split/hyrox/athlete/surf default
+  if (s.category === "stretching" || s.category === "recovery" || s.category === "core") {
+    return { minutes: 20, source: "default" };
+  }
+  if (s.category === "burn") return { minutes: 30, source: "default" };
+  if (s.category === "sport") return { minutes: 60, source: "default" };
+  return { minutes: 45, source: "default" };
 }
+
 
 export function computeStats(
   sessions: Session[],
@@ -266,19 +301,22 @@ export function computeStats(
   let km = 0;
   const kmByIntensity = { easy: 0, moderate: 0, hard: 0 };
   let minutes = 0;
+  let measuredMinutes = 0;
+  let loggedKm = 0;
   for (const s of inPeriod) {
     categoryCounts.set(s.category, (categoryCounts.get(s.category) ?? 0) + 1);
     // Count minutes for ALL sessions, not just cardio — the "total time trained"
     // KPI should include strength + stretching + sport too.
-    minutes += sessionDurationMinutes(s);
+    const dur = sessionDuration(s);
+    minutes += dur.minutes;
+    if (dur.source === "measured") measuredMinutes += dur.minutes;
     // Km from ANY session that has distance work in it. Hyrox has 400m/1000m
     // runs, strength warmups sometimes have easy bike minutes, etc. — all
     // should land in the counter. estimateKmForSession walks the blocks and
     // only credits actual aerobic distance exercises (not sleds / carries).
-    const sessionKm =
-      typeof s.actualKm === "number" && s.actualKm > 0
-        ? s.actualKm
-        : estimateKmForSession(s, profile);
+    const hasLoggedKm = typeof s.actualKm === "number" && s.actualKm > 0;
+    const sessionKm = hasLoggedKm ? s.actualKm! : estimateKmForSession(s, profile);
+    if (hasLoggedKm) loggedKm += sessionKm;
     if (sessionKm > 0) {
       km += sessionKm;
       // Intensity bucket: cardio uses its own classifier; everything else
@@ -303,6 +341,8 @@ export function computeStats(
   return {
     workouts: inPeriod.length,
     byCategory,
+    measuredMinutes: Math.round(measuredMinutes),
+    loggedKm: Math.round(loggedKm * 10) / 10,
     km: Math.round(km * 10) / 10,
     kmByIntensity: {
       easy: Math.round(kmByIntensity.easy * 10) / 10,
@@ -671,11 +711,18 @@ export function computeAttiaPillars(
     const intensity = s.category === "cardio" ? cardioIntensityForSession(s) : null;
     if (s.category === "cardio" && (intensity === "easy" || intensity === "moderate")) {
       // Z2 time: minutes from reps on easy/moderate cardio sessions.
+      let fromPrescriptions = 0;
       for (const b of s.blocks ?? []) {
         for (const p of b.prescriptions ?? []) {
-          z2Minutes += parseMinutesFromReps(p.prescribedReps) * (p.prescribedSets ?? 1);
+          fromPrescriptions +=
+            parseMinutesFromReps(p.prescribedReps) * (p.prescribedSets ?? 1);
         }
       }
+      // A session logged from Home's "I already did this" has no blocks at
+      // all, so parsing prescriptions returned zero and an hour of Zone 2
+      // counted as nothing against the pillar. Fall back to the session's
+      // duration, which knows about planned minutes and category defaults.
+      z2Minutes += fromPrescriptions > 0 ? fromPrescriptions : sessionDuration(s).minutes;
     }
     if (s.category === "cardio" && intensity === "hard") vo2Count++;
     if (STRENGTH_CATEGORIES.has(s.category)) strengthCount++;

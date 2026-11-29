@@ -6,54 +6,68 @@
    colour means editing a single line; previously the light values existed
    twice at different indentation and immediately drifted. */
 :root {
-  /* Dark: deep warm black + cream. Biohacker-clinical, Nordic-quiet.
-     No pure #000 — it reads cold and digital. */
-  --d-bg: #0a0a0b;
-  --d-bg-elevated: #0f0f11;
-  --d-bg-card: #141416;
-  --d-border: #22222530;
-  --d-border-strong: #2a2a2d;
-  --d-text: #f2f0eb;
-  --d-text-muted: #9a9a93;
-  --d-text-dim: #5e5e58;
-  --d-accent: #d4b07a;        /* warm wheat — glows on black */
-  --d-accent-dim: #8e7550;
-  --d-success: #a8b89a;
-  --d-danger: #c76a5a;
-  --d-c-strength: #b5724a;
-  --d-c-cardio:   #7a9cb0;
-  --d-c-hyrox:    #c09663;
-  --d-c-sport:    #96789c;
-  --d-c-mobility: #8ea381;
-  --d-c-recovery: #7c7c76;
+  /* Dark: cool near-black. The old base was warm (#0a0a0b leaning brown)
+     with a single wheat accent doing all the work, which left every screen
+     monochrome — the only colour on Home was a 6px dot. Whoop/Oura model:
+     the CHROME is neutral, and colour is reserved for data. A category's
+     hue is information, not decoration, so it has to be saturated enough to
+     read at 6px and to survive next to five siblings. */
+  --d-bg: #08090d;
+  --d-bg-elevated: #101219;
+  --d-bg-card: #171a23;
+  --d-border: #ffffff0f;
+  --d-border-strong: #272b36;
+  --d-text: #f5f6f8;
+  --d-text-muted: #9aa0ae;
+  --d-text-dim: #5e6472;
+  /* Primary action is near-white on near-black — the most expensive-looking
+     button there is, and it never fights the category colours for attention.
+     The blue is for small emphasis only (links, active nav, focus rings). */
+  --d-accent: #6c9bff;
+  --d-accent-dim: #4a74d6;
+  --d-action: #f5f6f8;
+  --d-action-text: #08090d;
+  --d-success: #52e07b;
+  --d-danger: #ff5f56;
+  --d-c-strength: #ff5a3c;
+  --d-c-cardio:   #00d0c0;
+  --d-c-hyrox:    #ffb224;
+  --d-c-sport:    #a26bff;
+  --d-c-mobility: #52e07b;
+  --d-c-recovery: #7a8396;
 
   /* Light: near-white and essentially neutral. The first attempt inverted
      dark's warmth literally and landed on beige — warm-black reads
      expensive, warm-white reads dated. Surfaces step in clear increments so
      a card separates from the page without needing an outline. */
-  --l-bg: #fcfcfc;
-  --l-bg-elevated: #f4f4f3;
-  --l-bg-card: #e9e9e7;
-  --l-border: #16161412;
-  --l-border-strong: #dcdcd8;
-  --l-text: #16161a;
-  --l-text-muted: #5f5f5a;
-  --l-text-dim: #93938d;
-  /* Wheat is a dark-mode colour: it glows on black and muddies on white.
-     Light keeps the hue but trades luminance for chroma, so it reads as
-     live bronze rather than olive. */
-  --l-accent: #9c6410;
-  --l-accent-dim: #7d4f0a;
-  --l-success: #41733a;
-  --l-danger: #b23c28;
-  --l-c-strength: #9c4f28;
-  --l-c-cardio:   #3f6c86;
-  --l-c-hyrox:    #8e6118;
-  --l-c-sport:    #6b4a74;
-  --l-c-mobility: #4f6f44;
-  --l-c-recovery: #5a5a55;
+  --l-bg: #fbfbfd;
+  --l-bg-elevated: #f2f3f7;
+  --l-bg-card: #e7e9ef;
+  --l-border: #0b0d1412;
+  --l-border-strong: #d6d9e2;
+  --l-text: #0b0d14;
+  --l-text-muted: #595f6e;
+  --l-text-dim: #8c93a3;
+  --l-accent: #2d5bd7;
+  --l-accent-dim: #1f45a8;
+  /* Mirrored: the loudest surface available, which on white is near-black. */
+  --l-action: #0b0d14;
+  --l-action-text: #fbfbfd;
+  --l-success: #1d8a44;
+  --l-danger: #d13b32;
+  /* Same hues as dark, pulled down in luminance so they hold contrast on
+     white. Keeping the hue constant is what makes "cardio is teal" a fact
+     about the app rather than a fact about the theme. */
+  --l-c-strength: #d93a18;
+  --l-c-cardio:   #00827a;
+  --l-c-hyrox:    #9a6200;
+  --l-c-sport:    #7340d6;
+  --l-c-mobility: #1d8a44;
+  --l-c-recovery: #5a6377;
 
-  /* Default: dark. */
+  /* Default: dark, and it stays dark without an explicit choice. The app is
+     designed in the dark palette; light is an option, not a coin flip
+     decided by the OS. "System" is opt-in via data-theme="system". */
   --bg: var(--d-bg);
   --bg-elevated: var(--d-bg-elevated);
   --bg-card: var(--d-bg-card);
@@ -64,6 +78,8 @@
   --text-dim: var(--d-text-dim);
   --accent: var(--d-accent);
   --accent-dim: var(--d-accent-dim);
+  --action: var(--d-action);
+  --action-text: var(--d-action-text);
   --success: var(--d-success);
   --danger: var(--d-danger);
   --c-strength: var(--d-c-strength);
@@ -96,6 +112,8 @@
   --text-dim: var(--l-text-dim);
   --accent: var(--l-accent);
   --accent-dim: var(--l-accent-dim);
+  --action: var(--l-action);
+  --action-text: var(--l-action-text);
   --success: var(--l-success);
   --danger: var(--l-danger);
   --c-strength: var(--l-c-strength);
@@ -106,10 +124,10 @@
   --c-recovery: var(--l-c-recovery);
 }
 
-/* OS preference, only when the user hasn't chosen. An explicit dark choice
-   leaves data-theme set, so this can't override it. */
+/* OS preference — only for a user who explicitly picked "System". Keyed to
+   the attribute rather than its absence, so no-choice means dark. */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
+  :root[data-theme="system"] {
     --bg: var(--l-bg);
     --bg-elevated: var(--l-bg-elevated);
     --bg-card: var(--l-bg-card);
@@ -120,6 +138,8 @@
     --text-dim: var(--l-text-dim);
     --accent: var(--l-accent);
     --accent-dim: var(--l-accent-dim);
+    --action: var(--l-action);
+    --action-text: var(--l-action-text);
     --success: var(--l-success);
     --danger: var(--l-danger);
     --c-strength: var(--l-c-strength);
@@ -141,6 +161,8 @@
   --color-text-dim: var(--text-dim);
   --color-accent: var(--accent);
   --color-accent-dim: var(--accent-dim);
+  --color-action: var(--action);
+  --color-action-text: var(--action-text);
   --color-success: var(--success);
   --color-danger: var(--danger);
   --color-cat-strength: var(--c-strength);
@@ -172,9 +194,73 @@ body {
   letter-spacing: -0.005em;
 }
 
+/* Type roles (EYEBROW / STAT) live in src/lib/ui.ts as Tailwind utility
+   strings, not as classes here — Tailwind 4 drops bare class selectors from
+   this file's output. See the note in that file. */
+
 ::selection {
   background: color-mix(in oklab, var(--accent) 45%, transparent);
   color: var(--text);
+}
+
+/* ----- MOTION -----
+   The app had none: `transition-colors` on a handful of hovers, on a device
+   with no hover. The cheapest thing that makes a page feel built rather than
+   rendered is that it acknowledges a touch, so every button and link gets a
+   press response, and cards rise in on load. */
+
+button,
+a,
+[role="button"] {
+  transition:
+    transform 140ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 140ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+button:active,
+a:active,
+[role="button"]:active {
+  transform: scale(0.975);
+}
+
+/* Entrance for the stacked cards on a screen. Applied via .rise on a
+   container; children stagger by their index through --i. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rise > * {
+  animation: rise 380ms cubic-bezier(0.2, 0, 0, 1) backwards;
+  animation-delay: calc(var(--stagger, 45ms) * var(--i, 0));
+}
+
+/* Motion is a nicety; for anyone who has asked the OS to stop it, it is
+   actively unpleasant. Everything above collapses to nothing here. */
+@media (prefers-reduced-motion: reduce) {
+  button,
+  a,
+  [role="button"] {
+    transition: background-color 160ms ease, border-color 160ms ease,
+      color 160ms ease;
+  }
+  button:active,
+  a:active,
+  [role="button"]:active {
+    transform: none;
+  }
+  .rise > * {
+    animation: none;
+  }
 }
 
 button {

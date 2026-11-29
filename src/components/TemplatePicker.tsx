@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
+import { EYEBROW, MODAL_BACKDROP, MODAL_PANEL } from "@/lib/ui";
 import { isTemplateAtLevel, templatesFor } from "@/lib/data/templates";
 import { getProfile, saveProfile } from "@/lib/db";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
@@ -54,19 +55,19 @@ export default function TemplatePicker({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-4"
+      className={MODAL_BACKDROP}
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-strong/50 rounded-2xl p-5 max-w-md w-full max-h-[85vh] overflow-y-auto"
+        className={MODAL_PANEL}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-5">
           <div>
-            <div className="text-[11px] tracking-normal text-text-dim font-medium">
+            <div className={EYEBROW}>
               Pick a session
             </div>
-            <h3 className="text-xl font-medium tracking-[-0.02em] tracking-tight text-text mt-1">
+            <h3 className="text-xl font-bold tracking-[-0.025em] text-text mt-1.5">
               {CATEGORY_LABELS[category]}
             </h3>
           </div>
@@ -81,7 +82,7 @@ export default function TemplatePicker({
 
         {/* Level chips — filters + saves preference per category */}
         <div className="mb-5">
-          <div className="text-[11px] tracking-normal text-text-dim font-medium mb-2.5">
+          <div className={clsx(EYEBROW, "mb-2.5")}>
             Your level
           </div>
           <div className="grid grid-cols-3 gap-2">
@@ -93,7 +94,7 @@ export default function TemplatePicker({
                   "h-10 rounded-full border text-xs font-medium transition-colors",
                   level === lv
                     ? "bg-text/5 border-accent/60 text-text"
-                    : "bg-transparent border-border-strong/40 text-text-muted hover:border-text-dim"
+                    : "bg-bg-card border-transparent text-text-muted hover:text-text"
                 )}
               >
                 {LEVEL_LABELS[lv]}
@@ -105,10 +106,10 @@ export default function TemplatePicker({
         <button
           onClick={onPickRandom}
           className={clsx(
-            "w-full text-left p-3.5 rounded-xl border mb-2 transition-colors",
+            "w-full text-left p-3.5 rounded-2xl border mb-2 transition-colors",
             !currentTemplateId
               ? "bg-bg-card border-accent/50"
-              : "bg-transparent border-border-strong/40 hover:border-text-dim"
+              : "bg-bg-card border-transparent hover:text-text"
           )}
         >
           <div className="font-medium text-text">Surprise me</div>
@@ -118,7 +119,7 @@ export default function TemplatePicker({
         </button>
 
         {filtered.length > 0 && (
-          <div className="text-[11px] tracking-normal text-text-dim font-medium pt-4 pb-2 px-1">
+          <div className={clsx(EYEBROW, "pt-4 pb-2 px-1")}>
             Or pick a specific session
           </div>
         )}
@@ -131,10 +132,10 @@ export default function TemplatePicker({
                 key={t.id}
                 onClick={() => onPickTemplate(t.id)}
                 className={clsx(
-                  "w-full text-left p-3.5 rounded-xl border transition-colors",
+                  "w-full text-left p-3.5 rounded-2xl border transition-colors",
                   isCurrent
                     ? "bg-bg-card border-accent/50"
-                    : "bg-transparent border-border-strong/40 hover:border-text-dim"
+                    : "bg-bg-card border-transparent hover:text-text"
                 )}
               >
                 <div className="font-medium flex items-center gap-2 text-text">

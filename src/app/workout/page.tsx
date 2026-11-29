@@ -40,10 +40,7 @@ export default function WorkoutIndex() {
   return (
     <div className="max-w-3xl mx-auto px-5 py-6 space-y-6">
       <header>
-        <p className="text-[12px] tracking-normal text-text-dim font-medium">
-          Choose your discipline
-        </p>
-        <h1 className="text-[2.125rem] font-medium tracking-[-0.03em] leading-[1] mt-1.5 text-text">
+        <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">
           Train
         </h1>
         <p className="text-sm text-text-muted mt-3 leading-relaxed">

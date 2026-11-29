@@ -5,15 +5,25 @@ import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { format, parseISO } from "date-fns";
 import clsx from "clsx";
-import { db } from "@/lib/db";
+import { db, getProfile, saveProfile } from "@/lib/db";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
+import { EYEBROW, MODAL_BACKDROP, MODAL_PANEL, STAT } from "@/lib/ui";
+import {
+  LIFT_TO_BENCHMARK,
+  liftLabel,
+  maxesFromBenchmark,
+  mergedStrengthSeries,
+  type StrengthPoint,
+} from "@/lib/progression";
 import {
   BENCHMARK_META,
   BENCHMARK_TYPES,
   type Benchmark,
   type BenchmarkMeta,
   type BenchmarkType,
+  type LiftId,
 } from "@/lib/types";
+import { estimateOneRm } from "@/lib/generator";
 
 export default function BenchmarksPage() {
   const [logType, setLogType] = useState<BenchmarkType | null>(null);
@@ -21,6 +31,23 @@ export default function BenchmarksPage() {
   const all = useLiveQuery(async () => {
     return db.benchmarks.orderBy("date").reverse().toArray();
   }, []);
+
+  // Finished sessions feed the estimated side of each strength timeline.
+  const sessions = useLiveQuery(async () => {
+    const s = await db.sessions.toArray();
+    return s.filter((x) => x.finishedAt);
+  }, [], []);
+
+  // One timeline per lift, tests and top-set estimates on the same axis.
+  const strength = mergedStrengthSeries(sessions ?? [], all ?? []);
+
+  const profile = useLiveQuery(async () => db.profile.get("me"), []);
+  /** The estimated 1RM the app is actually prescribing against right now. */
+  const appMax = (liftId: string): number | null => {
+    const m = profile?.maxes?.[liftId as LiftId];
+    if (!m?.weight || !m.reps) return null;
+    return estimateOneRm(m.weight, m.reps);
+  };
 
   // Compute best + latest per type
   const byType = new Map<BenchmarkType, { best: Benchmark; latest: Benchmark; count: number; history: Benchmark[] }>();
@@ -52,10 +79,7 @@ export default function BenchmarksPage() {
         <div className="flex items-center gap-3 text-[12px] tracking-normal text-text-dim mb-3 font-medium">
           <Link href="/settings" className="hover:text-text">← Profile</Link>
         </div>
-        <p className="text-[12px] tracking-normal text-text-dim font-medium">
-          Retest to know
-        </p>
-        <h1 className="text-[2.125rem] font-medium tracking-[-0.03em] leading-[1] mt-1.5 text-text">
+        <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">
           Benchmarks
         </h1>
         <p className="text-text-muted text-sm mt-3 leading-relaxed">
@@ -72,6 +96,12 @@ export default function BenchmarksPage() {
             {g.types.map((t) => {
               const meta = BENCHMARK_META[t];
               const info = byType.get(t);
+              // Lift whose estimated 1RM measures the same thing as this
+              // benchmark, if any — bench / squat / deadlift / OHP.
+              const liftId = Object.keys(LIFT_TO_BENCHMARK).find(
+                (l) => LIFT_TO_BENCHMARK[l] === t
+              );
+              const series = liftId ? (strength[liftId] ?? []) : [];
               return (
                 <button
                   key={t}
@@ -107,10 +137,51 @@ export default function BenchmarksPage() {
                       )}
                     </div>
                   </div>
-                  {info && info.count > 1 && (
+                  {/* Tested maxes and top-set estimates on one line. They
+                      used to be two unconnected records of the same lift —
+                      this page showed only what you tested, History showed
+                      only what was inferred, and neither mentioned the
+                      other. */}
+                  {series.length >= 2 && (
+                    <div className="mt-3 pt-3 border-t border-border-strong/30">
+                      <StrengthSparkline points={series} />
+                      <div className="flex items-center justify-between mt-2">
+                        <span className={EYEBROW}>
+                          {series.filter((p) => p.source === "tested").length} tested ·{" "}
+                          {series.filter((p) => p.source === "estimated").length} estimated
+                        </span>
+                        {/* The operative number, not the last point on the
+                            line. Session estimates are step-capped before
+                            they reach profile.maxes, so the newest raw
+                            estimate can sit above what the app actually
+                            prescribes against — printing the raw one here
+                            would recreate the two-numbers problem this
+                            merge exists to kill. */}
+                        {liftId && appMax(liftId) !== null && (
+                          <span className="text-[11px] text-text-muted font-medium tabular-nums">
+                            app uses {appMax(liftId)}
+                            {meta.unit}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {series.length < 2 && info && info.count > 1 && (
                     <div className="text-[10px] text-text-dim mt-3 pt-3 border-t border-border-strong/30 leading-relaxed">
                       Latest: {formatBenchmarkValue(info.latest.value, meta)}{meta.format !== "duration" ? meta.unit : ""} on {format(parseISO(info.latest.date), "MMM d")}
                       {info.count > 2 && ` · ${info.count} tests logged`}
+                    </div>
+                  )}
+
+                  {/* Never tested, but the app has inferred a number from
+                      your training — say so rather than claiming nothing is
+                      known. This is the figure driving your weight targets. */}
+                  {!info && series.length > 0 && (
+                    <div className="text-[10px] text-text-dim mt-3 pt-3 border-t border-border-strong/30 leading-relaxed">
+                      Estimated {series[series.length - 1].oneRm}{meta.unit} from your{" "}
+                      {liftId ? liftLabel(liftId).toLowerCase() : "lift"} top sets. Test it
+                      to replace the estimate.
                     </div>
                   )}
                 </button>
@@ -128,6 +199,56 @@ export default function BenchmarksPage() {
         />
       )}
     </div>
+  );
+}
+
+// Compact timeline for one lift. Tested points are drawn as filled dots so
+// a real attempt is visually distinct from an inferred one — the whole reason
+// to put both on the same axis is that you can tell them apart.
+function StrengthSparkline({ points }: { points: StrengthPoint[] }) {
+  const values = points.map((p) => p.oneRm);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || Math.max(1, max * 0.1);
+  const lo = min - span * 0.3;
+  const hi = max + span * 0.3;
+  const W = 100;
+  const H = 24;
+  const coords = points.map((p, i) => ({
+    x: points.length === 1 ? W / 2 : (i / (points.length - 1)) * W,
+    y: H - ((p.oneRm - lo) / (hi - lo)) * H,
+    source: p.source,
+  }));
+  const line = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x} ${c.y}`).join(" ");
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      preserveAspectRatio="none"
+      className="w-full h-10 overflow-visible"
+      aria-hidden
+    >
+      <path
+        d={line}
+        fill="none"
+        stroke="var(--accent)"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+      {coords.map((c, i) =>
+        c.source === "tested" ? (
+          <circle
+            key={i}
+            cx={c.x}
+            cy={c.y}
+            r="2.5"
+            fill="var(--accent)"
+            vectorEffect="non-scaling-stroke"
+          />
+        ) : null
+      )}
+    </svg>
   );
 }
 
@@ -159,25 +280,31 @@ function LogModal({
       value: parsed,
       notes: notes.trim() || undefined,
     });
+    // A tested max is the best evidence the app will ever get about what you
+    // can lift, and until now it went into the benchmarks table and stopped
+    // there — profile.maxes, which every weight target is derived from, was
+    // never told. You could test a 110kg bench and keep being prescribed
+    // percentages of the 80 you typed during onboarding.
+    const profile = await getProfile();
+    const nextMaxes = maxesFromBenchmark(type, parsed, profile);
+    if (nextMaxes) await saveProfile({ maxes: nextMaxes });
     setSaving(false);
     onLogged();
   };
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-4"
+      className={MODAL_BACKDROP}
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-strong/50 rounded-2xl p-5 max-w-md w-full"
+        className={MODAL_PANEL}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-5">
           <div>
-            <div className="text-[11px] tracking-normal text-text-dim font-medium">
-              New benchmark
-            </div>
-            <h3 className="text-xl font-medium tracking-[-0.02em] tracking-tight text-text mt-1">
+            <div className={EYEBROW}>New benchmark</div>
+            <h3 className="text-xl font-bold tracking-[-0.025em] text-text mt-1.5">
               {meta.label}
             </h3>
           </div>
@@ -229,7 +356,7 @@ function LogModal({
             className={clsx(
               "w-full h-12 rounded-full font-semibold text-sm transition-colors",
               canSave
-                ? "bg-accent text-bg hover:bg-accent-dim"
+                ? "bg-action text-action-text hover:opacity-90"
                 : "bg-transparent border border-border-strong/40 text-text-dim"
             )}
           >

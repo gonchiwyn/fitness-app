@@ -156,24 +156,109 @@ export const BLOCK_PRESETS: BlockPreset[] = [
     ],
   },
   {
-    // 6-week sustainable block — Hyrox engine + preserved aesthetics.
-    // Mon push + Thu pull/posterior keep chest/shoulders + hamstrings in the
-    // program (Hyrox alone relegates them). Tue sim + Fri VO2 train the two
-    // real limiters — race-pattern conditioning and lactate buffering. Wed
-    // Z2 is the aerobic floor. Weekend floats: rest, optional long Z2, or
-    // a sport day if the body's asking.
+    // 6-week block: Hyrox engine on top of a real push/pull/legs week.
+    //
+    // The previous version claimed "push & pull preserved" and delivered one
+    // push day — Thursday was hyrox_strength_pull, not a hypertrophy pull,
+    // and there was no leg day at all. It also had no weekPatterns, so every
+    // one of its six weeks was identical; the only "progression" was the
+    // generic intensity wave. Rebuilt so both halves of the promise are real.
+    //
+    // Week shape (Mon→Sat, rest Sunday):
+    //   Mon  sim      — the priority session, taken on the freshest day
+    //   Tue  push     — chest/shoulders, the group Hyrox relegates hardest
+    //   Wed  Z2       — aerobic floor + flush between the two hard leg days
+    //   Thu  legs     — squat + hamstring; 72h clear of Monday's sled work
+    //   Fri  pull     — back/biceps, low leg cost before Saturday
+    //   Sat  engine   — long Z2 or VO2, 48h after legs
+    // Concurrent-training rule (Galpin, Bare): never stack heavy lower-body
+    // against hard running inside 24h. Nothing here does.
+    //
+    // Two things progress week to week — the Monday sim and the Saturday
+    // engine. Everything else stays put so the lifting can actually add load.
     name: "Hybrid athlete",
-    tagline: "Hyrox engine + aesthetic. Push & pull preserved, conditioning dense.",
+    tagline: "Hyrox engine on a real push/pull/legs week. Sim gets harder weekly.",
     focusName: "Hybrid athlete",
     durationWeeks: 6,
-    defaultFrequency: 5,
+    defaultFrequency: 6,
     days: [
+      { category: "hyrox", templateId: "hyrox_sim_pairs" },
       { category: "split", templateId: "split_push" },
-      { category: "hyrox", templateId: "hyrox_sim_short" },
       { category: "cardio", templateId: "attia_zone2_45" },
-      { category: "hyrox", templateId: "hyrox_strength_pull" },
-      { category: "cardio", templateId: "attia_4x4_vo2" },
+      { category: "split", templateId: "split_legs" },
+      { category: "split", templateId: "split_pull" },
+      { category: "cardio", templateId: "nick_bare_long_run" },
     ],
+    weekPatterns: {
+      // W1-2 Build — paired stations, long Z2 on Saturday. Re-accumulate.
+      1: [
+        { category: "hyrox", templateId: "hyrox_sim_pairs" },
+        { category: "split", templateId: "split_push" },
+        { category: "cardio", templateId: "attia_zone2_45" },
+        { category: "split", templateId: "split_legs" },
+        { category: "split", templateId: "split_pull" },
+        { category: "cardio", templateId: "nick_bare_long_run" },
+        null,
+      ],
+      // Full station circuit from here — the race pattern, not pairs. And
+      // Saturday starts alternating long run / 4x4 VO2 week by week rather
+      // than switching over to VO2 and staying there. Hyrox is a 60-90 min
+      // race: it needs the aerobic base AND the lactate buffer, and three
+      // consecutive VO2 weeks is more than most people absorb on top of a
+      // weekly sim. Alternating also means a 2-week run of this block still
+      // gets one of each.
+      2: [
+        { category: "hyrox", templateId: "hyrox_sim_race" },
+        { category: "split", templateId: "split_push" },
+        { category: "cardio", templateId: "attia_zone2_45" },
+        { category: "split", templateId: "split_legs" },
+        { category: "split", templateId: "split_pull" },
+        { category: "cardio", templateId: "attia_4x4_vo2" },
+        null,
+      ],
+      // W3-4 Heavy — Wednesday Z2 becomes run-specific.
+      3: [
+        { category: "hyrox", templateId: "hyrox_sim_race" },
+        { category: "split", templateId: "split_push" },
+        { category: "cardio", templateId: "nick_bare_z2_run" },
+        { category: "split", templateId: "split_legs" },
+        { category: "split", templateId: "split_pull" },
+        { category: "cardio", templateId: "nick_bare_long_run" },
+        null,
+      ],
+      4: [
+        { category: "hyrox", templateId: "hyrox_sim_race" },
+        { category: "split", templateId: "split_push" },
+        { category: "cardio", templateId: "nick_bare_z2_run" },
+        { category: "split", templateId: "split_legs" },
+        { category: "split", templateId: "split_pull" },
+        { category: "cardio", templateId: "attia_4x4_vo2" },
+        null,
+      ],
+      // W5 Peak — Monday is the timed benchmark. One real test, logged
+      // against the Hyrox time so the block has a number at the end.
+      5: [
+        { category: "hyrox", templateId: "hyrox_sim_test" },
+        { category: "split", templateId: "split_push" },
+        { category: "cardio", templateId: "nick_bare_z2_run" },
+        { category: "split", templateId: "split_legs" },
+        { category: "split", templateId: "split_pull" },
+        { category: "cardio", templateId: "attia_4x4_vo2" },
+        null,
+      ],
+      // W6 Deload — ~50% volume off the peak (Galpin). One light skill sim
+      // keeps the pattern, two Z2s hold the aerobic floor, lifting drops to
+      // the one day that matters most for what this block protects.
+      6: [
+        { category: "hyrox", templateId: "hyrox_sim_pairs_light" },
+        { category: "split", templateId: "split_push" },
+        { category: "cardio", templateId: "attia_zone2_45" },
+        { category: "stretching" },
+        { category: "cardio", templateId: "attia_zone2_45" },
+        { category: "recovery" },
+        null,
+      ],
+    },
   },
   {
     name: "Longevity",
@@ -314,19 +399,24 @@ export const BLOCK_PRESETS: BlockPreset[] = [
   {
     personal: true,
     // 8-week maintenance block for extended travel (Uruguay, long trips).
-    // 3-day structure keeps gym dependence low; swim / surf / paddleboard
-    // backfill the aerobic volume outside the gym. Goal: lose <5% fitness,
-    // come back fresh.
+    //
+    // Was priority-ordered push / pull / legs / cardio at 3 days a week —
+    // which, because patternForFrequency takes the first N, silently dropped
+    // every cardio session. A travel block that deletes the one modality you
+    // can do anywhere, with no gym, had it exactly backwards. Running leads
+    // now; the gym days are what get cut if the week falls apart.
     name: "Travel mode",
-    tagline: "3 gym days + swim/surf/run. Preserve fitness through long trips.",
+    tagline: "Running base + push/pull/legs. Hold your fitness anywhere.",
     focusName: "Travel mode",
     durationWeeks: 8,
-    defaultFrequency: 3,
+    defaultFrequency: 5,
     days: [
+      { category: "cardio", templateId: "nick_bare_z2_run" },
       { category: "split", templateId: "split_push" },
-      { category: "split", templateId: "split_pull" },
       { category: "split", templateId: "split_legs" },
-      { category: "cardio", templateId: "attia_zone2_45" },
+      { category: "split", templateId: "split_pull" },
+      { category: "cardio", templateId: "nick_bare_long_run" },
+      { category: "cardio", templateId: "attia_4x4_vo2" },
     ],
   },
 ];

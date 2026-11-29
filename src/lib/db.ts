@@ -500,6 +500,22 @@ export async function clearWeekOverride(weekStartDate: string): Promise<void> {
   await db.weekOverrides.where("weekStartDate").equals(weekStartDate).delete();
 }
 
+/**
+ * Drop every week override from `weekStartDate` onward.
+ *
+ * Called when a new block is applied. Without it, switching from a long block
+ * to a shorter one leaves the old block's later weeks sitting in the calendar:
+ * the new block runs out, and the user's plan quietly reverts to weeks of a
+ * program they abandoned. Past weeks are left alone — they're a record of what
+ * was actually planned, and History reads them.
+ */
+export async function clearWeekOverridesFrom(weekStartDate: string): Promise<void> {
+  await db.weekOverrides
+    .where("weekStartDate")
+    .aboveOrEqual(weekStartDate)
+    .delete();
+}
+
 export async function saveWeeklyReview(r: WeeklyReview): Promise<number> {
   return db.weeklyReviews.add(r);
 }

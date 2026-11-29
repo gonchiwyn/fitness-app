@@ -188,8 +188,7 @@ export default function SettingsPage() {
   return (
     <div className="max-w-3xl mx-auto px-5 py-6 space-y-8">
       <header>
-        <p className="text-xs tracking-normal text-text-dim">You</p>
-        <h1 className="text-[2.125rem] font-medium tracking-[-0.03em] leading-[1] mt-1.5 text-text">
+        <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">
           Profile
         </h1>
       </header>
@@ -429,8 +428,8 @@ export default function SettingsPage() {
       <Section title="Appearance">
         <div className="grid grid-cols-3 gap-2">
           {([
-            { v: "light" as ThemeChoice, label: "Light" },
             { v: "dark" as ThemeChoice, label: "Dark" },
+            { v: "light" as ThemeChoice, label: "Light" },
             { v: "system" as ThemeChoice, label: "System" },
           ]).map((o) => (
             <button
@@ -448,7 +447,7 @@ export default function SettingsPage() {
           ))}
         </div>
         <p className="text-xs text-text-dim">
-          System follows your phone&apos;s light/dark setting.
+          Dark is the default. System follows your phone&apos;s light/dark setting.
         </p>
       </Section>
 

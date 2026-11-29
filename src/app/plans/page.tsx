@@ -48,10 +48,7 @@ function PlansLibraryInner() {
   return (
     <div className="max-w-3xl mx-auto px-5 py-6 space-y-8">
       <header>
-        <p className="text-[12px] tracking-normal text-text-dim font-medium">
-          Every block
-        </p>
-        <h1 className="text-[2.125rem] font-medium tracking-[-0.03em] leading-[1] mt-1.5 text-text">
+        <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">
           Blocks
         </h1>
         <p className="text-text-muted text-sm mt-3 leading-relaxed">

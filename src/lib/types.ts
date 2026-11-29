@@ -285,6 +285,11 @@ export type Session = {
   // Optional: for cardio sessions — the km the user actually covered. Prescriptions
   // are usually time-based ("45 min Z2") so km can't be inferred. Asked on finish.
   actualKm?: number;
+  // Minutes this session was BUILT for — the generator's own figure, after
+  // the user's time modifier. Not a measurement: nothing times a workout.
+  // It used to be computed and then dropped on the way into the session, so
+  // every duration statistic fell back to a flat 45-minute guess.
+  estimatedDurationMin?: number;
   blocks: LoggedBlock[];
 };
 
@@ -674,6 +679,88 @@ export function blockWeekNumber(
 ): number {
   const daysSince = Math.max(0, calendarDaysBetween(today, parseDateOnly(startDate)));
   return Math.floor(daysSince / 7) + 1;
+}
+
+// Is a block finished? Finishing is an EVENT, not a date: a block is done
+// when its calendar window closes OR when every remaining planned session in
+// its final week has been logged. Deriving it from the calendar alone left
+// the user who ticked off the last workout on Sunday night staring at a
+// "last week of X" banner and a Next-up card projecting a pattern the block
+// no longer covered.
+//
+// `finalWeekDays` is the CURRENT week's resolved day array (week override if
+// one exists, otherwise the base plan). `hasFinishedSession` answers, for a
+// Mon=0 day index in that week, whether a finished session exists on it.
+// Shared by Home and Plan so the two can't disagree about whether a block is
+// over — exactly the kind of mismatch that makes the app feel broken.
+export function isBlockComplete(
+  focus: NonNullable<Profile["currentFocus"]> | null | undefined,
+  finalWeekDays: PlannedDay[] | null | undefined,
+  todayIdx: number,
+  hasFinishedSession: (dayIdx: number) => boolean,
+  today: Date = new Date()
+): boolean {
+  if (!focus || focus.pausedAt) return false;
+  const weekNum = blockWeekNumber(focus.startedAt, today);
+  if (weekNum > focus.durationWeeks) return true;
+  if (weekNum !== focus.durationWeeks) return false;
+  if (!finalWeekDays) return false;
+  // Days before today don't count — a skipped Tuesday shouldn't hold the
+  // block open forever.
+  return finalWeekDays.every(
+    (day, i) => i < todayIdx || !day || hasFinishedSession(i)
+  );
+}
+
+export type PhaseLabel = "Build" | "Heavy" | "Peak" | "Deload";
+
+// The phase a given week of a block falls in, by week number rather than by
+// date. getBlockPhase answers "what phase is today", which can't draw the
+// shape of a block you haven't reached yet. Shared so the Plan outline and
+// Home's load wave can't disagree about where Peak sits.
+export function phaseLabelForWeek(w: number, durationWeeks: number): PhaseLabel {
+  const weeksLeft = durationWeeks - w;
+  if (durationWeeks <= 1 || weeksLeft === 0) return "Deload";
+  if (weeksLeft === 1 && durationWeeks >= 3) return "Peak";
+  if (w > Math.ceil(durationWeeks / 3)) return "Heavy";
+  return "Build";
+}
+
+// Relative training load per phase, 0-1. Drives the bar heights in Home's
+// block wave — the point of the graphic is that you can see the deload
+// coming and see that Peak is the tall one.
+export const PHASE_LOAD: Record<PhaseLabel, number> = {
+  Build: 0.55,
+  Heavy: 0.8,
+  Peak: 1,
+  Deload: 0.28,
+};
+
+export type BlockStartWhen = "today" | "next-monday";
+
+// When should a block the user just picked actually begin?
+//
+// Blocks are anchored to Monday, so starting one always meant "week 1 is the
+// calendar week you're standing in". Pick a block on a Sunday evening and you
+// got a week 1 that was already over — six of its seven days in the past —
+// and week 2 began the next morning. The honest answer on most of those days
+// is "this starts Monday", but the app can't just always say that either: pick
+// a block on Tuesday and you want to train Tuesday, not wait six days.
+//
+// So: start now if at least half of this week's sessions are still ahead of
+// you, otherwise start Monday. Measured against the pattern's own session
+// count rather than the frequency number, so a pattern that rests mid-week
+// is judged on the days it actually uses. The user can always override — this
+// only picks which option is preselected.
+export function suggestedBlockStart(
+  weekPattern: PlannedDay[],
+  todayIdx: number
+): BlockStartWhen {
+  if (todayIdx <= 0) return "today";
+  const planned = weekPattern.filter(Boolean).length;
+  if (planned === 0) return "today";
+  const remaining = weekPattern.slice(todayIdx).filter(Boolean).length;
+  return remaining * 2 >= planned ? "today" : "next-monday";
 }
 
 export function getBlockPhase(

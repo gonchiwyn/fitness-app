@@ -1,5 +1,7 @@
 "use client";
+import clsx from "clsx";
 
+import { EYEBROW, MODAL_BACKDROP, MODAL_PANEL } from "@/lib/ui";
 import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { db, getProfile } from "@/lib/db";
@@ -59,19 +61,19 @@ export default function SportLogModal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-4"
+      className={MODAL_BACKDROP}
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-strong/50 rounded-2xl p-5 max-w-md w-full max-h-[85vh] overflow-y-auto"
+        className={MODAL_PANEL}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-5">
           <div>
-            <div className="text-[11px] tracking-normal text-text-dim font-medium">
+            <div className={EYEBROW}>
               Log a sport
             </div>
-            <h3 className="text-xl font-medium tracking-[-0.02em] tracking-tight text-text mt-1">
+            <h3 className="text-xl font-bold tracking-[-0.025em] text-text mt-1.5">
               {format(parseISO(logDate), "EEEE, MMM d")}
             </h3>
           </div>
@@ -87,7 +89,7 @@ export default function SportLogModal({
           Not part of your program — just marks that you moved. Counts on your calendar and streak.
         </p>
 
-        <div className="text-[11px] tracking-normal text-text-dim font-medium mb-2.5">
+        <div className={clsx(EYEBROW, "mb-2.5")}>
           Common
         </div>
         <div className="flex flex-wrap gap-1.5 mb-5">
@@ -120,7 +122,7 @@ export default function SportLogModal({
           <button
             disabled={!sport.trim() || saving}
             onClick={() => save(sport)}
-            className="px-5 h-11 rounded-full bg-accent text-bg font-semibold text-sm hover:bg-accent-dim transition-colors disabled:opacity-40 disabled:bg-transparent disabled:border disabled:border-border-strong/40 disabled:text-text-dim"
+            className="px-5 h-11 rounded-full bg-action text-action-text font-semibold text-sm hover:opacity-90 transition-colors disabled:opacity-40 disabled:bg-transparent disabled:border disabled:border-border-strong/40 disabled:text-text-dim"
           >
             Log
           </button>

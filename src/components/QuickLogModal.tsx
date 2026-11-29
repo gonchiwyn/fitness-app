@@ -1,5 +1,7 @@
 "use client";
+import clsx from "clsx";
 
+import { EYEBROW, MODAL_BACKDROP, MODAL_PANEL } from "@/lib/ui";
 import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -86,19 +88,19 @@ export default function QuickLogModal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-4"
+      className={MODAL_BACKDROP}
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-strong/50 rounded-2xl p-5 max-w-md w-full max-h-[85vh] overflow-y-auto"
+        className={MODAL_PANEL}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-5">
           <div>
-            <div className="text-[11px] tracking-normal text-text-dim font-medium">
+            <div className={EYEBROW}>
               {existingForDate && existingForDate.length > 0 ? "Edit the day" : "Log a session"}
             </div>
-            <h3 className="text-xl font-medium tracking-[-0.02em] tracking-tight text-text mt-1">
+            <h3 className="text-xl font-bold tracking-[-0.025em] text-text mt-1.5">
               {dayLabel}
             </h3>
           </div>
@@ -118,7 +120,7 @@ export default function QuickLogModal({
 
         {stage === "category" && existingForDate && existingForDate.length > 0 && (
           <div className="mb-5 space-y-2">
-            <div className="text-[11px] tracking-normal text-text-dim font-medium">
+            <div className={EYEBROW}>
               Already logged
             </div>
             {existingForDate.map((s) => {
@@ -160,7 +162,7 @@ export default function QuickLogModal({
 
         {stage === "category" && recent && recent.length > 0 && (
           <div className="mb-5 space-y-2">
-            <div className="text-[11px] tracking-normal text-text-dim font-medium">
+            <div className={EYEBROW}>
               Recent
             </div>
             {recent.map((r, i) => {
@@ -197,7 +199,7 @@ export default function QuickLogModal({
 
         {stage === "category" && (
           <>
-            <div className="text-[11px] tracking-normal text-text-dim font-medium mb-2.5">
+            <div className={clsx(EYEBROW, "mb-2.5")}>
               Or pick a category
             </div>
             <div className="space-y-2">
@@ -216,7 +218,7 @@ export default function QuickLogModal({
                       }
                     }}
                     disabled={saving}
-                    className="w-full text-left p-3.5 rounded-xl border border-border-strong/40 hover:border-text-dim transition-colors flex items-center justify-between gap-3"
+                    className="w-full text-left p-3.5 rounded-2xl border border-border-strong/40 hover:border-text-dim transition-colors flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
@@ -250,7 +252,7 @@ export default function QuickLogModal({
               <button
                 onClick={() => save(pickedCategory)}
                 disabled={saving}
-                className="w-full text-left p-3.5 rounded-xl border bg-text/5 border-accent/60 transition-colors"
+                className="w-full text-left p-3.5 rounded-2xl border bg-text/5 border-accent/60 transition-colors"
               >
                 <div className="font-medium text-text">Just the category</div>
                 <div className="text-xs text-text-dim mt-0.5">
@@ -259,7 +261,7 @@ export default function QuickLogModal({
               </button>
 
               {templates.length > 0 && (
-                <div className="text-[11px] tracking-normal text-text-dim font-medium pt-3 pb-1 px-1">
+                <div className={clsx(EYEBROW, "pt-3 pb-1 px-1")}>
                   Or pick the specific session
                 </div>
               )}
@@ -269,7 +271,7 @@ export default function QuickLogModal({
                   key={t.id}
                   onClick={() => save(pickedCategory, t.id)}
                   disabled={saving}
-                  className="w-full text-left p-3.5 rounded-xl border border-border-strong/40 hover:border-text-dim transition-colors"
+                  className="w-full text-left p-3.5 rounded-2xl border border-border-strong/40 hover:border-text-dim transition-colors"
                 >
                   <div className="font-medium text-text">{t.name}</div>
                   <div className="text-xs text-text-dim mt-0.5 leading-relaxed">{t.description}</div>

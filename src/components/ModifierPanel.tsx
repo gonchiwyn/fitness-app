@@ -125,7 +125,7 @@ export default function ModifierPanel({
                 onApply(draft);
                 setOpen(false);
               }}
-              className="flex-1 h-11 rounded-full bg-accent text-bg font-semibold text-sm hover:bg-accent-dim transition-colors"
+              className="flex-1 h-11 rounded-full bg-action text-action-text font-semibold text-sm hover:opacity-90 transition-colors"
             >
               Apply &amp; regenerate
             </button>
@@ -164,7 +164,7 @@ function Chip({
         fullWidth ? "w-full" : "",
         active
           ? "bg-text/5 border-accent/60 text-text"
-          : "bg-transparent border-border-strong/40 text-text-muted hover:border-text-dim"
+          : "bg-bg-card border-transparent text-text-muted hover:text-text"
       )}
     >
       {children}

@@ -10,7 +10,7 @@ export const THEME_STORAGE_KEY = "outwork:theme";
  */
 /** Surface colours, mirrored from globals.css. Used for the browser chrome
  *  meta, which has to be a literal — it can't read a CSS variable. */
-export const THEME_BG = { light: "#faf9f6", dark: "#0a0a0b" } as const;
+export const THEME_BG = { light: "#fbfbfd", dark: "#08090d" } as const;
 
 /** id on the JS-managed theme-color meta. Next emits its own media-scoped
  *  pair from viewport config; ours is appended last and carries no media
@@ -21,46 +21,48 @@ export const THEME_BOOT_SCRIPT = `
 (function () {
   try {
     var c = localStorage.getItem('${THEME_STORAGE_KEY}');
-    if (c === 'light' || c === 'dark') {
-      document.documentElement.setAttribute('data-theme', c);
+    var choice = (c === 'light' || c === 'system') ? c : 'dark';
+    document.documentElement.setAttribute('data-theme', choice);
+    if (choice !== 'system') {
       var m = document.createElement('meta');
       m.id = '${CHROME_META_ID}';
       m.name = 'theme-color';
-      m.content = c === 'light' ? '${THEME_BG.light}' : '${THEME_BG.dark}';
+      m.content = choice === 'light' ? '${THEME_BG.light}' : '${THEME_BG.dark}';
       document.head.appendChild(m);
     }
-    // 'system' or unset: leave the attribute off and let the
-    // prefers-color-scheme block in globals.css + Next's media-scoped
-    // theme-color metas decide.
+    // 'system': leave the browser chrome to Next's media-scoped theme-color
+    // pair, same as the CSS defers to prefers-color-scheme.
   } catch (e) {}
 })();
 `;
 
+/**
+ * Dark is the default, not "whatever the OS says". The app is designed in the
+ * dark palette; following the OS silently flipped every light-mode phone into
+ * a theme the user never chose. "system" is a deliberate selection.
+ */
+export const DEFAULT_THEME: ThemeChoice = "dark";
+
 export function getStoredTheme(): ThemeChoice {
-  if (typeof window === "undefined") return "system";
+  if (typeof window === "undefined") return DEFAULT_THEME;
   try {
     const v = localStorage.getItem(THEME_STORAGE_KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    return v === "light" || v === "system" ? v : DEFAULT_THEME;
   } catch {
-    return "system";
+    return DEFAULT_THEME;
   }
 }
 
 /**
- * Persist the choice and apply it immediately. "system" removes the attribute
- * so the media query takes over again.
+ * Persist the choice and apply it immediately. All three choices set the
+ * attribute — "system" included, because the light media query is keyed to
+ * data-theme="system" rather than to the attribute being absent.
  */
 export function applyTheme(choice: ThemeChoice): void {
   if (typeof document === "undefined") return;
-  const root = document.documentElement;
-  if (choice === "system") {
-    root.removeAttribute("data-theme");
-  } else {
-    root.setAttribute("data-theme", choice);
-  }
+  document.documentElement.setAttribute("data-theme", choice);
   try {
-    if (choice === "system") localStorage.removeItem(THEME_STORAGE_KEY);
-    else localStorage.setItem(THEME_STORAGE_KEY, choice);
+    localStorage.setItem(THEME_STORAGE_KEY, choice);
   } catch {
     // Private mode / blocked storage: the attribute still applies for this
     // session, it just won't survive a reload.

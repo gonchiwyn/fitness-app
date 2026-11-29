@@ -112,14 +112,14 @@ export default function OnboardingPage() {
         {step < STEPS.length - 1 ? (
           <button
             onClick={next}
-            className="flex-1 h-12 rounded-full bg-accent text-bg font-semibold text-sm hover:bg-accent-dim transition-colors"
+            className="flex-1 h-12 rounded-full bg-action text-action-text font-semibold text-sm hover:opacity-90 transition-colors"
           >
             Continue
           </button>
         ) : (
           <button
             onClick={finish}
-            className="flex-1 h-12 rounded-full bg-accent text-bg font-semibold text-sm hover:bg-accent-dim transition-colors"
+            className="flex-1 h-12 rounded-full bg-action text-action-text font-semibold text-sm hover:opacity-90 transition-colors"
           >
             Pick my first block →
           </button>
@@ -563,7 +563,7 @@ function DoneStep() {
       <div className="text-[11px] tracking-normal text-accent font-medium">
         You&apos;re set
       </div>
-      <h2 className="text-[2.125rem] font-medium tracking-[-0.03em] leading-[1] text-text">Last thing: pick your first block.</h2>
+      <h2 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">Last thing: pick your first block.</h2>
       <p className="text-text-muted leading-relaxed">
         A <span className="text-text font-semibold">block</span> is your training program for the next few weeks — the whole app adapts to it.
       </p>

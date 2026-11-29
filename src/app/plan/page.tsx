@@ -1,5 +1,6 @@
 "use client";
 
+import { EYEBROW, MODAL_BACKDROP, MODAL_PANEL, STAT } from "@/lib/ui";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -10,6 +11,7 @@ import DayPreviewModal from "@/components/DayPreviewModal";
 import QuickLogModal from "@/components/QuickLogModal";
 import {
   archiveCurrentFocus,
+  clearWeekOverridesFrom,
   db,
   getProfile,
   getWeekDaysFor,
@@ -32,7 +34,11 @@ import {
   dateToPlanIndex,
   blockWeekNumber,
   effectiveFocusToday,
+  isBlockComplete,
   parseDateOnly,
+  phaseLabelForWeek,
+  suggestedBlockStart,
+  type BlockStartWhen,
   type Category,
   type PlannedDay,
   type Profile,
@@ -109,6 +115,9 @@ function PlanPageInner() {
     ? BLOCK_PRESETS.find((p) => p.focusName === targetFocus)?.defaultFrequency ?? null
     : null;
   const [selectedFrequency, setSelectedFrequency] = useState<number | null>(initialTargetFreq);
+  // null means "use the suggested start" — see suggestedBlockStart. Only set
+  // once the user taps one of the two options.
+  const [selectedStart, setSelectedStart] = useState<BlockStartWhen | null>(null);
   const todayIdx = dateToPlanIndex(new Date());
   // Monday of this week — used to compute a real date for each plan day
   // so DayPreviewModal can show the next upcoming occurrence of e.g. "Mon".
@@ -122,6 +131,30 @@ function PlanPageInner() {
     const all = await db.sessions.where("date").between(weekStartStr, weekEndStr, true, false).toArray();
     return all.filter((s) => s.finishedAt).length;
   }, [weekStartStr, weekEndStr], 0);
+  // This week's resolved days (override if one exists, else base). Read
+  // separately from `plan`, which follows the This-week / Base view toggle —
+  // the block-complete check must not change answer because the user flipped
+  // to the base-pattern view.
+  const thisWeekDays = useLiveQuery(
+    async () => await getWeekDaysFor(weekStartStr),
+    [weekStartStr],
+    null
+  );
+  // Which day slots of THIS week have a finished session (Mon = 0). Feeds the
+  // block-complete check, which has to know whether the final week's last
+  // session is actually logged — not just whether the calendar rolled over.
+  const finishedDayIdx = useLiveQuery(
+    async () => {
+      const all = await db.sessions.where("date").between(weekStartStr, weekEndStr, true, false).toArray();
+      const idx = new Set<number>();
+      for (const s of all) {
+        if (s.finishedAt) idx.add((parseLocalDate(s.date).getDay() + 6) % 7);
+      }
+      return idx;
+    },
+    [weekStartStr, weekEndStr],
+    new Set<number>()
+  );
 
   const router = useRouter();
   const [viewMode, setViewMode] = useState<"this-week" | "base">("this-week");
@@ -233,18 +266,40 @@ function PlanPageInner() {
   const includePersonal = searchParams.get("personal") === "1";
   const presets: BlockPreset[] = visiblePresets({ includePersonal });
 
-  const applyPreset = async (preset: (typeof presets)[number], frequency: number) => {
-    if (!confirm(`Start "${preset.name}" (${frequency} days/week)? Replaces your current weekly plan.`)) return;
+  const applyPreset = async (
+    preset: (typeof presets)[number],
+    frequency: number,
+    startWhen: BlockStartWhen
+  ) => {
+    // Week 1 is anchored to a Monday either way — the block's whole phase
+    // wave is week-based. What `startWhen` picks is WHICH Monday: the one
+    // behind us (train the rest of this week as week 1) or the one ahead.
+    const anchorMonday = startWhen === "today" ? thisMonday : addDays(thisMonday, 7);
+    const anchorStr = format(anchorMonday, "yyyy-MM-dd");
+    const startLabel =
+      startWhen === "today" ? "today" : `Monday ${format(anchorMonday, "MMM d")}`;
+    if (
+      !confirm(
+        `Start "${preset.name}" (${frequency} days/week) ${startLabel}? Replaces your current weekly plan.`
+      )
+    )
+      return;
     // Archive the outgoing block (if any) so it badges on the Profile page
     // before we overwrite with the new one.
     await archiveCurrentFocus();
+    // Wipe the outgoing block's week overrides from the new block's first
+    // week forward, so a shorter new block can't run out and drop the user
+    // back into leftover weeks of the program they just left. Starting next
+    // Monday leaves THIS week alone on purpose — it belongs to the block
+    // that's ending, and it's the record of what was actually planned.
+    await clearWeekOverridesFrom(anchorStr);
     const next: WeeklyPlan = { id: "me", days: patternForFrequency(preset.days, frequency) };
     setPlan(next);
     await saveWeeklyPlan(next);
-    const today = format(new Date(), "yyyy-MM-dd");
     const focus = {
       name: preset.focusName,
-      startedAt: today,
+      startedAt:
+        startWhen === "today" ? format(new Date(), "yyyy-MM-dd") : anchorStr,
       durationWeeks: preset.durationWeeks,
     };
     await saveProfile({ currentFocus: focus });
@@ -252,12 +307,16 @@ function PlanPageInner() {
 
     // Per-week pattern overrides, if the preset defines any. Written from
     // preset.weekPatterns so the SAME source can regenerate a week later —
-    // see rebuildThisWeek. Week 1 is the current (possibly partial) calendar
-    // week, so applying mid-week still starts you on week 1's pattern.
-    if (preset.weekPatterns) {
-      const applyMonday = startOfWeek(parseDateOnly(today), { weekStartsOn: 1 });
+    // see rebuildThisWeek. Week 1 lands on anchorMonday, so starting "today"
+    // mid-week still puts you on week 1's pattern for the days that remain.
+    // Only when the user took the full schedule. weekPatterns are fixed
+    // 7-slot weeks, so writing them after someone picked 3 days/week handed
+    // them a 6-day week anyway — the frequency chip was a lie. Below the
+    // preset's own frequency they get the scaled base pattern instead, and
+    // lose the curated week-to-week progression. That's the honest trade.
+    if (preset.weekPatterns && frequency >= preset.defaultFrequency) {
       for (const [wk, days] of Object.entries(preset.weekPatterns)) {
-        const d = new Date(applyMonday);
+        const d = new Date(anchorMonday);
         d.setDate(d.getDate() + (Number(wk) - 1) * 7);
         await saveWeekOverride(format(d, "yyyy-MM-dd"), days);
       }
@@ -342,7 +401,14 @@ function PlanPageInner() {
     const daysIn = Math.max(0, (weekNum - 1) * 7);
     const totalDays = focus.durationWeeks * 7;
     progressPct = Math.min(100, Math.round((daysIn / totalDays) * 100));
-    blockState = weekNum > focus.durationWeeks ? "completed" : "active";
+    // Same rule as Home: the calendar window closing OR the final week's
+    // remaining sessions being logged. Using the week number alone meant Plan
+    // still said "active · Wk 6/6" on the evening Home said "complete".
+    blockState = isBlockComplete(focus, thisWeekDays, todayIdx, (i) =>
+      finishedDayIdx.has(i)
+    )
+      ? "completed"
+      : "active";
   }
 
   // Weekly target = non-rest days in the plan. Feeds the "N of M done"
@@ -379,8 +445,7 @@ function PlanPageInner() {
       <header>
         <div className="flex items-baseline justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[12px] tracking-normal text-text-dim font-medium">Your program</p>
-            <h1 className="text-[2.125rem] font-medium tracking-[-0.03em] leading-[1] mt-1.5 text-text">Plan</h1>
+            <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">Plan</h1>
           </div>
           <Link
             href="/plans"
@@ -392,40 +457,28 @@ function PlanPageInner() {
       </header>
 
       {blockState === "active" && focus && (
-        <section
-          className={clsx(
-            "border rounded-2xl p-5 space-y-4",
-            isPaused
-              ? "border-border-strong/40"
-              : "border-accent/40 bg-text/[0.04]"
-          )}
-        >
+        <section className="bg-bg-card rounded-3xl p-5 space-y-4">
           <div className="flex items-baseline justify-between gap-3">
             <div className="min-w-0">
-              <div
-                className={clsx(
-                  "text-[11px] tracking-normal font-medium flex items-center gap-2",
-                  isPaused ? "text-text-dim" : "text-accent"
-                )}
-              >
+              <div className={clsx(EYEBROW, "flex items-center gap-2")}>
                 {isPaused && (
-                  <span className="bg-text-dim/15 text-text-muted px-1.5 py-0.5 rounded tracking-[0.2em]">
+                  <span className="bg-text/10 text-text-muted px-1.5 py-1 rounded">
                     Paused
                   </span>
                 )}
-                Current focus block
+                Current block
               </div>
-              <div className="text-[1.75rem] font-medium tracking-[-0.03em] mt-2 text-text leading-[1]">
+              <div className="text-[1.75rem] font-bold tracking-[-0.035em] mt-2.5 text-text leading-[1.02] truncate">
                 {focus.name}
               </div>
             </div>
-            <div className="text-[11px] text-text-dim shrink-0 tracking-wide tabular-nums font-medium">
-              Wk {weekNum} / {focus.durationWeeks}
-            </div>
+            <span className={clsx(STAT, "text-sm text-text-dim shrink-0")}>
+              {weekNum}/{focus.durationWeeks}
+            </span>
           </div>
-          <div className="h-[3px] bg-border-strong/30 rounded-full overflow-hidden">
+          <div className="h-[3px] bg-text/10 rounded-full overflow-hidden">
             <div
-              className={clsx("h-full", isPaused ? "bg-text-dim/60" : "bg-accent")}
+              className={clsx("h-full", isPaused ? "bg-text-dim" : "bg-accent")}
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -443,7 +496,7 @@ function PlanPageInner() {
           <div className="flex gap-2">
             <button
               onClick={() => setShowPresets(true)}
-              className="flex-1 h-11 rounded-full bg-accent text-bg text-sm font-semibold hover:bg-accent-dim transition-colors"
+              className="flex-1 h-11 rounded-full bg-action text-action-text text-sm font-semibold hover:opacity-90 transition-colors"
             >
               Change block
             </button>
@@ -467,10 +520,8 @@ function PlanPageInner() {
       )}
 
       {blockState === "completed" && focus && (
-        <section className="border border-accent/40 bg-text/[0.04] rounded-2xl p-5 space-y-4">
-          <div className="text-[11px] tracking-normal text-accent font-medium">
-            Block complete
-          </div>
+        <section className="bg-bg-card rounded-3xl p-5 space-y-4">
+          <div className={clsx(EYEBROW, "text-success")}>Block complete</div>
           <div className="text-[1.75rem] font-medium tracking-[-0.03em] text-text leading-[1]">
             {focus.name}
           </div>
@@ -479,7 +530,7 @@ function PlanPageInner() {
           </p>
           <button
             onClick={() => setShowPresets(true)}
-            className="w-full h-11 rounded-full bg-accent text-bg text-sm font-semibold hover:bg-accent-dim transition-colors"
+            className="w-full h-11 rounded-full bg-action text-action-text text-sm font-semibold hover:opacity-90 transition-colors"
           >
             Pick next block
           </button>
@@ -487,11 +538,9 @@ function PlanPageInner() {
       )}
 
       {blockState === "none" && (
-        <section className="border border-accent/40 bg-text/[0.04] rounded-2xl p-5">
-          <div className="text-[11px] tracking-normal text-accent font-medium">
-            No block yet
-          </div>
-          <div className="text-[1.75rem] font-medium tracking-[-0.03em] mt-2 text-text leading-[1]">
+        <section className="bg-bg-card rounded-3xl p-5">
+          <div className={EYEBROW}>No block yet</div>
+          <div className="text-[1.75rem] font-bold tracking-[-0.035em] mt-2.5 text-text leading-[1.02]">
             Shape your week.
           </div>
           <p className="text-sm text-text-muted mt-2 leading-relaxed">
@@ -500,7 +549,7 @@ function PlanPageInner() {
           </p>
           <button
             onClick={() => setShowPresets(true)}
-            className="mt-5 inline-flex items-center justify-center gap-2 bg-accent text-bg rounded-full px-5 py-2.5 text-sm font-semibold hover:bg-accent-dim transition-colors"
+            className="mt-5 inline-flex items-center justify-center gap-2 bg-action text-action-text rounded-full px-5 py-2.5 text-sm font-semibold hover:opacity-90 transition-colors"
           >
             Pick a block
             <span aria-hidden>→</span>
@@ -515,7 +564,7 @@ function PlanPageInner() {
               onClick={() => setViewedWeekOffset((n) => Math.max(minOffset, n - 1))}
               disabled={viewedWeekOffset <= minOffset}
               aria-label="Previous week"
-              className="w-7 h-7 rounded-full border border-border-strong/50 text-text-muted flex items-center justify-center hover:border-text-dim disabled:opacity-25"
+              className="w-8 h-8 rounded-full bg-bg-card text-text-muted flex items-center justify-center hover:text-text disabled:opacity-30"
             >
               ‹
             </button>
@@ -532,7 +581,7 @@ function PlanPageInner() {
               onClick={() => setViewedWeekOffset((n) => Math.min(maxOffset, n + 1))}
               disabled={viewedWeekOffset >= maxOffset}
               aria-label="Next week"
-              className="w-7 h-7 rounded-full border border-border-strong/50 text-text-muted flex items-center justify-center hover:border-text-dim disabled:opacity-25"
+              className="w-8 h-8 rounded-full bg-bg-card text-text-muted flex items-center justify-center hover:text-text disabled:opacity-30"
             >
               ›
             </button>
@@ -648,13 +697,13 @@ function PlanPageInner() {
                 <span className="text-text-dim text-sm shrink-0">›</span>
               </>
             );
+            // Every row is the same filled surface; today is marked with an
+            // inset ring rather than by being the only outlined card in the
+            // list. Three different border treatments across one week made
+            // the strip read as three kinds of thing.
             const baseClasses = clsx(
-              "w-full text-left flex items-center gap-4 rounded-2xl border p-4 transition-colors",
-              isToday
-                ? "border-accent/50 bg-text/[0.03]"
-                : role === "recap"
-                  ? "border-success/30 hover:border-success/50"
-                  : "border-border-strong/40 hover:border-text-dim"
+              "w-full text-left flex items-center gap-4 rounded-2xl p-4 bg-bg-card transition-colors",
+              isToday && "ring-1 ring-inset ring-accent/60"
             );
             const rowButton = (
               <button
@@ -738,22 +787,28 @@ function PlanPageInner() {
           presets={presets}
           previewing={previewingPreset}
           selectedFrequency={selectedFrequency}
+          selectedStart={selectedStart}
           onPreview={(name) => {
             setPreviewingPreset(name);
             const p = presets.find((x) => x.focusName === name);
             setSelectedFrequency(p?.defaultFrequency ?? null);
+            // Drop any override so the next preset gets its own suggestion.
+            setSelectedStart(null);
           }}
           onFrequencyChange={setSelectedFrequency}
-          onStart={(p, freq) => {
-            applyPreset(p, freq);
+          onStartWhenChange={setSelectedStart}
+          onStart={(p, freq, startWhen) => {
+            applyPreset(p, freq, startWhen);
             setPreviewingPreset(null);
             setSelectedFrequency(null);
+            setSelectedStart(null);
             setShowPresets(false);
           }}
           onClose={() => {
             setShowPresets(false);
             setPreviewingPreset(null);
             setSelectedFrequency(null);
+            setSelectedStart(null);
           }}
         />
       )}
@@ -781,17 +836,22 @@ function BlockPickerModal({
   presets,
   previewing,
   selectedFrequency,
+  selectedStart,
   onPreview,
   onFrequencyChange,
+  onStartWhenChange,
   onStart,
   onClose,
 }: {
   presets: PresetT[];
   previewing: string | null;
   selectedFrequency: number | null;
+  // null = the user hasn't overridden the suggestion for this preset yet.
+  selectedStart: BlockStartWhen | null;
   onPreview: (focusName: string) => void;
   onFrequencyChange: (f: number) => void;
-  onStart: (preset: PresetT, frequency: number) => void;
+  onStartWhenChange: (s: BlockStartWhen) => void;
+  onStart: (preset: PresetT, frequency: number, startWhen: BlockStartWhen) => void;
   onClose: () => void;
 }) {
   useBodyScrollLock(true);
@@ -800,15 +860,20 @@ function BlockPickerModal({
     (p) => !PRESET_GROUPS.some((g) => g.items.includes(p.focusName))
   );
 
+  const todayIdx = dateToPlanIndex(new Date());
   const renderCard = (p: PresetT) => {
     const isPreview = previewing === p.focusName;
     const freq = selectedFrequency ?? p.defaultFrequency;
+    // Suggestion is derived from the pattern the chosen frequency produces,
+    // so it tracks the frequency chips; an explicit tap wins over it.
+    const startWhen =
+      selectedStart ?? suggestedBlockStart(patternForFrequency(p.days, freq), todayIdx);
     return (
       <div
         key={p.focusName}
         className={clsx(
-          "rounded-xl border transition-colors",
-          isPreview ? "border-accent/60 bg-text/[0.03]" : "border-border-strong/40"
+          "rounded-2xl bg-bg-card transition-[background-color,box-shadow]",
+          isPreview && "ring-1 ring-inset ring-accent/60"
         )}
       >
         <button
@@ -829,8 +894,10 @@ function BlockPickerModal({
           <PresetPreview
             preset={p}
             frequency={freq}
+            startWhen={startWhen}
             onFrequencyChange={onFrequencyChange}
-            onStart={() => onStart(p, freq)}
+            onStartWhenChange={onStartWhenChange}
+            onStart={() => onStart(p, freq, startWhen)}
           />
         )}
       </div>
@@ -839,19 +906,17 @@ function BlockPickerModal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-4"
+      className={MODAL_BACKDROP}
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-strong/50 rounded-2xl p-5 max-w-md w-full max-h-[90vh] overflow-y-auto"
+        className={MODAL_PANEL}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-5">
           <div>
-            <div className="text-[11px] tracking-normal text-text-dim font-medium">
-              Choose a focus
-            </div>
-            <h3 className="text-xl font-medium tracking-[-0.02em] text-text mt-1">
+            <div className={EYEBROW}>Choose a focus</div>
+            <h3 className="text-xl font-bold tracking-[-0.025em] text-text mt-1.5">
               Blocks
             </h3>
           </div>
@@ -875,7 +940,7 @@ function BlockPickerModal({
             if (items.length === 0) return null;
             return (
               <div key={g.id} className="space-y-2">
-                <div className="text-[11px] tracking-normal text-text-dim font-medium">
+                <div className={EYEBROW}>
                   {g.label}
                 </div>
                 {items.map(renderCard)}
@@ -884,7 +949,7 @@ function BlockPickerModal({
           })}
           {unlisted.length > 0 && (
             <div className="space-y-2">
-              <div className="text-[11px] tracking-normal text-text-dim font-medium">
+              <div className={EYEBROW}>
                 More
               </div>
               {unlisted.map(renderCard)}
@@ -899,7 +964,9 @@ function BlockPickerModal({
 function PresetPreview({
   preset,
   frequency,
+  startWhen,
   onFrequencyChange,
+  onStartWhenChange,
   onStart,
 }: {
   preset: {
@@ -911,10 +978,17 @@ function PresetPreview({
     days: PlannedDay[];
   };
   frequency: number;
+  startWhen: BlockStartWhen;
   onFrequencyChange: (f: number) => void;
+  onStartWhenChange: (s: BlockStartWhen) => void;
   onStart: () => void;
 }) {
   const week = patternForFrequency(preset.days, frequency);
+  const todayIdx = dateToPlanIndex(new Date());
+  const nextMonday = addDays(startOfWeek(new Date(), { weekStartsOn: 1 }), 7);
+  // Only worth asking on a day where the two answers differ. On a Monday,
+  // "today" and "the upcoming Monday" are the same thing.
+  const showStartChoice = todayIdx !== 0;
   return (
     <div className="border-t border-border-strong/30 px-4 py-4 space-y-4">
       <div>
@@ -932,7 +1006,7 @@ function PresetPreview({
                   "h-10 rounded-full border text-sm font-medium transition-colors tabular-nums",
                   active
                     ? "bg-text/5 border-accent/60 text-text"
-                    : "bg-transparent border-border-strong/40 text-text-muted hover:border-text-dim"
+                    : "bg-bg-card border-transparent text-text-muted hover:text-text"
                 )}
               >
                 {f}
@@ -977,6 +1051,46 @@ function PresetPreview({
           })}
         </div>
       </div>
+
+      {showStartChoice && (
+        <div>
+          <div className="text-[11px] tracking-normal text-text-dim mb-2.5 font-medium">
+            When does week 1 start?
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                {
+                  v: "today" as BlockStartWhen,
+                  label: "This week",
+                  sub: `${week.slice(todayIdx).filter(Boolean).length} sessions left`,
+                },
+                {
+                  v: "next-monday" as BlockStartWhen,
+                  label: "Monday",
+                  sub: format(nextMonday, "MMM d"),
+                },
+              ]
+            ).map((o) => (
+              <button
+                key={o.v}
+                onClick={() => onStartWhenChange(o.v)}
+                className={clsx(
+                  "h-12 rounded-xl border text-sm font-medium transition-colors leading-tight",
+                  startWhen === o.v
+                    ? "bg-text/5 border-accent/60 text-text"
+                    : "bg-bg-card border-transparent text-text-muted hover:text-text"
+                )}
+              >
+                <div>{o.label}</div>
+                <div className="text-[10px] text-text-dim font-normal mt-0.5">
+                  {o.sub}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="text-[10px] text-text-dim leading-relaxed">
         {preset.durationWeeks} weeks · progresses easy → harder → peak → deload. You can edit any day later.
@@ -1048,7 +1162,7 @@ function PhaseOutline({
               className={clsx(
                 "shrink-0 px-2.5 h-7 rounded-full border text-[11px] tracking-normal font-medium tabular-nums transition-colors",
                 isNow
-                  ? "border-accent bg-accent text-bg"
+                  ? "border-accent bg-action text-action-text"
                   : isSel
                     ? "border-accent/60 bg-text/5 text-text"
                     : isDone
@@ -1109,19 +1223,19 @@ function DayPicker({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 z-50 flex items-end sm:items-center justify-center p-4"
+      className={MODAL_BACKDROP}
       onClick={onClose}
     >
       <div
-        className="bg-bg-elevated border border-border-strong/50 rounded-2xl p-5 max-w-md w-full max-h-[85vh] overflow-y-auto"
+        className={MODAL_PANEL}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-5">
           <div>
-            <div className="text-[11px] tracking-normal text-text-dim font-medium">
+            <div className={EYEBROW}>
               Edit day
             </div>
-            <h3 className="text-xl font-medium tracking-[-0.02em] tracking-tight text-text mt-1">
+            <h3 className="text-xl font-bold tracking-[-0.025em] text-text mt-1.5">
               {DAY_LABELS_LONG[day]}
               {stage === "template" && pickedCategory && (
                 <span className="text-text-muted font-normal text-base ml-2">
@@ -1139,7 +1253,7 @@ function DayPicker({
           </button>
         </div>
 
-        <div className="mb-2 text-[11px] tracking-normal text-text-dim font-medium">
+        <div className={clsx(EYEBROW, "mb-2")}>
           Apply change to
         </div>
         <div className="mb-5 grid grid-cols-2 gap-2">
@@ -1149,7 +1263,7 @@ function DayPicker({
               "py-2 rounded-full border text-xs font-medium transition-colors",
               scope === "this-week"
                 ? "bg-text/5 border-accent/60 text-text"
-                : "bg-transparent border-border-strong/40 text-text-muted hover:border-text-dim"
+                : "bg-bg-card border-transparent text-text-muted hover:text-text"
             )}
           >
             Just this week
@@ -1160,7 +1274,7 @@ function DayPicker({
               "py-2 rounded-full border text-xs font-medium transition-colors",
               scope === "every-week"
                 ? "bg-text/5 border-accent/60 text-text"
-                : "bg-transparent border-border-strong/40 text-text-muted hover:border-text-dim"
+                : "bg-bg-card border-transparent text-text-muted hover:text-text"
             )}
           >
             Every week
@@ -1172,10 +1286,10 @@ function DayPicker({
             <button
               onClick={() => onPick(null, scope)}
               className={clsx(
-                "w-full text-left p-3.5 rounded-xl border transition-colors",
+                "w-full text-left p-3.5 rounded-2xl border transition-colors",
                 current === null
                   ? "bg-bg-card border-accent/50"
-                  : "bg-transparent border-border-strong/40 hover:border-text-dim"
+                  : "bg-bg-card border-transparent hover:text-text"
               )}
             >
               <div className="font-medium text-text">Rest day</div>
@@ -1192,10 +1306,10 @@ function DayPicker({
                     setStage("template");
                   }}
                   className={clsx(
-                    "w-full text-left p-3.5 rounded-xl border transition-colors flex items-center justify-between gap-2",
+                    "w-full text-left p-3.5 rounded-2xl border transition-colors flex items-center justify-between gap-2",
                     current?.category === cat
                       ? "bg-bg-card border-accent/50"
-                      : "bg-transparent border-border-strong/40 hover:border-text-dim"
+                      : "bg-bg-card border-transparent hover:text-text"
                   )}
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
@@ -1229,10 +1343,10 @@ function DayPicker({
               <button
                 onClick={() => onPick({ category: pickedCategory }, scope)}
                 className={clsx(
-                  "w-full text-left p-3.5 rounded-xl border transition-colors",
+                  "w-full text-left p-3.5 rounded-2xl border transition-colors",
                   current?.category === pickedCategory && !current?.templateId
                     ? "bg-bg-card border-accent/50"
-                    : "bg-transparent border-border-strong/40 hover:border-text-dim"
+                    : "bg-bg-card border-transparent hover:text-text"
                 )}
               >
                 <div className="font-medium text-text">Rotate (any template)</div>
@@ -1242,7 +1356,7 @@ function DayPicker({
               </button>
 
               {templates.length > 0 && (
-                <div className="text-[11px] tracking-normal text-text-dim font-medium pt-3 pb-1 px-1">
+                <div className={clsx(EYEBROW, "pt-3 pb-1 px-1")}>
                   Lock a specific template
                 </div>
               )}
@@ -1254,10 +1368,10 @@ function DayPicker({
                     key={t.id}
                     onClick={() => onPick({ category: pickedCategory, templateId: t.id }, scope)}
                     className={clsx(
-                      "w-full text-left p-3.5 rounded-xl border transition-colors",
+                      "w-full text-left p-3.5 rounded-2xl border transition-colors",
                       isLocked
                         ? "bg-bg-card border-accent/50"
-                        : "bg-transparent border-border-strong/40 hover:border-text-dim"
+                        : "bg-bg-card border-transparent hover:text-text"
                     )}
                   >
                     <div className="font-medium text-text">{t.name}</div>
@@ -1275,10 +1389,3 @@ function DayPicker({
 
 // Phase label for a given week of a block. Mirrors getBlockPhase's rules so
 // the week picker and the phase outline can't disagree about what week N is.
-function phaseLabelForWeek(w: number, durationWeeks: number): string {
-  const weeksLeft = durationWeeks - w;
-  if (durationWeeks <= 1 || weeksLeft === 0) return "Deload";
-  if (weeksLeft === 1 && durationWeeks >= 3) return "Peak";
-  if (w > Math.ceil(durationWeeks / 3)) return "Heavy";
-  return "Build";
-}
