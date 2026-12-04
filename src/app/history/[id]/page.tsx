@@ -2,6 +2,7 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { format, parseISO } from "date-fns";
@@ -67,7 +68,7 @@ function RecapShell({ title, children }: { title: string; children?: React.React
   return (
     <div className="max-w-3xl mx-auto px-5 py-6">
       <div className="flex items-center gap-3 text-[12px] tracking-normal text-text-dim mb-3 font-medium">
-        <Link href="/history" className="hover:text-text">← History</Link>
+        <BackLink fallback="/history" />
       </div>
       <h1 className="text-[1.75rem] font-medium tracking-[-0.03em] text-text leading-[1]">
         {title}
@@ -104,7 +105,7 @@ function Recap({ session, prev, next }: { session: Session; prev: Session | null
   return (
     <div className="max-w-3xl mx-auto px-5 py-6 space-y-6">
       <div className="flex items-center gap-3 text-[12px] tracking-normal text-text-dim font-medium">
-        <Link href="/history" className="hover:text-text">← History</Link>
+        <BackLink fallback="/history" />
       </div>
 
       <header className="space-y-3">
@@ -165,11 +166,11 @@ function Recap({ session, prev, next }: { session: Session; prev: Session | null
               <h2 className="text-[11px] tracking-normal text-text-dim font-medium">
                 {b.title}
               </h2>
-              {b.scheme && (
-                <div className="text-[11px] text-text-dim leading-relaxed">
-                  {b.scheme}
-                </div>
-              )}
+              {/* b.scheme is the template's planned string, frozen at
+                  generation time — it still read "3 rounds" after the user
+                  recorded that they did 2, directly contradicting the rows
+                  underneath it. The per-exercise lines carry the real
+                  numbers, so the stale summary just goes. */}
               <div className="divide-y divide-border-strong/30 border border-border-strong/40 rounded-2xl overflow-hidden bg-bg-elevated">
                 {b.prescriptions.map((p, pi) => (
                   <PrescriptionRow key={pi} p={p} />
@@ -306,7 +307,11 @@ function summarizePrescription(p: LoggedPrescription): string {
   const total = sets.length;
   if (total === 0 || done.length === 0) {
     // Nothing logged — show the prescription so the row still reads.
-    return `${p.prescribedSets} × ${p.prescribedReps} · prescribed`;
+    // No "· prescribed" suffix: prescribedSets is what the user actually
+    // recorded once they've touched the rounds adjuster, so labelling their
+    // own number as the prescription was wrong in exactly the case that
+    // matters — the session where they cut a round short.
+    return `${p.prescribedSets} × ${p.prescribedReps}`;
   }
   const parts: string[] = [];
   // Only call out set count when it says something: multi-set exercises, or a

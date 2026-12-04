@@ -2,6 +2,7 @@
 
 import { use } from "react";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { notFound } from "next/navigation";
 import { BLOCK_PRESETS, presetBySlug, presetSlug, type BlockPreset } from "@/lib/data/presets";
 import { templatesFor } from "@/lib/data/templates";
@@ -43,7 +44,7 @@ function PlanDetail({ preset }: { preset: BlockPreset }) {
     <div className="max-w-3xl mx-auto px-5 py-6 space-y-6">
       <header>
         <div className="flex items-center gap-3 text-[12px] tracking-normal text-text-dim mb-3 font-medium">
-          <Link href="/plans" className="hover:text-text">← Blocks</Link>
+          <BackLink fallback="/plans" />
         </div>
         <p className="text-[12px] tracking-normal text-accent font-medium">
           Training block

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { useLiveQuery } from "dexie-react-hooks";
 import { format, parseISO } from "date-fns";
 import clsx from "clsx";
@@ -77,7 +77,7 @@ export default function BenchmarksPage() {
     <div className="max-w-3xl mx-auto px-5 py-6 space-y-6">
       <header>
         <div className="flex items-center gap-3 text-[12px] tracking-normal text-text-dim mb-3 font-medium">
-          <Link href="/settings" className="hover:text-text">← Profile</Link>
+          <BackLink fallback="/profile" />
         </div>
         <h1 className="text-[2rem] font-extrabold tracking-[-0.04em] leading-[1.02] text-text">
           Benchmarks

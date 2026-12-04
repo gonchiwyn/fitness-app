@@ -3,6 +3,7 @@
 import { use, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import BackLink from "@/components/BackLink";
 import { format } from "date-fns";
 import clsx from "clsx";
 import { db, getProfile, saveProfile } from "@/lib/db";
@@ -450,7 +451,7 @@ export default function WorkoutForCategory({
       {/* HEADER */}
       <header className="space-y-4 no-print">
         <div className="flex items-center justify-between">
-          <Link href="/" className="text-text-dim text-sm">← Home</Link>
+          <BackLink fallback="/" className="text-text-dim text-sm" />
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
