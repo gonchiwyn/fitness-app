@@ -790,10 +790,31 @@ function pickTemplate(templates: Template[], profile: Profile, rng: () => number
 // is the opposite of what a Hyrox athlete needs. Templates are ordered
 // heaviest→lightest, so "first N blocks are the compounds" is the ordering
 // that actually matters, and only this layer can see it.
+// Categories whose templates are ordered by priority, so trimming the tail
+// removes accessories rather than content.
+const CONCURRENT_TRIM_CATEGORIES = new Set<Category>([
+  "split",
+  "strength",
+  "hypertrophy",
+  "beach",
+]);
 const CONCURRENT_PROTECTED_BLOCKS = 2;
 const CONCURRENT_ACCESSORY_SETS = 2;
 
-function trimConcurrentVolume(blocks: Block[], focusName: string | undefined): Block[] {
+function trimConcurrentVolume(
+  blocks: Block[],
+  focusName: string | undefined,
+  category: Category
+): Block[] {
+  // Lifting days only. "Trim from the right end" is sound when the template
+  // is ordered heaviest-to-lightest and the tail is accessory work — a push
+  // day really does end in lateral raises. It is nonsense for a Hyrox sim,
+  // where block order is the RACE SEQUENCE, not a priority ranking: it cut
+  // the sled and wall-ball blocks from 4 and 3 rounds down to 2 while
+  // leaving the opening ski block untouched, amputating the back half of the
+  // race pattern — the half you most need to rehearse, because it is the
+  // half you meet already tired.
+  if (!CONCURRENT_TRIM_CATEGORIES.has(category)) return blocks;
   const name = focusName?.toLowerCase() ?? "";
   if (!name.includes("hybrid") && !name.includes("athlete")) return blocks;
 
@@ -1394,7 +1415,7 @@ export async function generateWorkout(
   // Apply time scaling and rehab adjustments
   // After the weekly scheme rotation, which assigns `sets` outright and would
   // otherwise hand back whatever this trimmed, and before the time scaling.
-  blocks = trimConcurrentVolume(blocks, profile.currentFocus?.name);
+  blocks = trimConcurrentVolume(blocks, profile.currentFocus?.name, category);
   blocks = timeScaleBlocks(blocks, targetMinutes, CATEGORY_DURATION[category]);
   if (modifiers.rehab) blocks = applyRehabAdjustments(blocks, modifiers.rehab);
 

@@ -12,6 +12,11 @@ import { findSwapAlternatives, generateWorkout } from "@/lib/generator";
 import { EXERCISES, getExercise } from "@/lib/data/exercises";
 import { EYEBROW, MODAL_BACKDROP, MODAL_PANEL, STAT } from "@/lib/ui";
 import { categoryColor } from "@/lib/categoryTheme";
+import {
+  HYROX_STATIONS,
+  isLoadedStation,
+  stationLoadHint,
+} from "@/lib/data/hyroxStations";
 import { maxesFromSession, type MaxUpdate } from "@/lib/progression";
 import {
   BENCHMARK_META,
@@ -1283,8 +1288,17 @@ function TopSetAutoreg({
     };
   }, [prescription.exerciseId]);
 
+  // A Hyrox station is judged against the race standard, not against a 1RM,
+  // and it climbs in station-sized jumps — a sled creeping up 2.5 kg a week
+  // would need a year to reach race load.
+  const station = HYROX_STATIONS[prescription.exerciseId];
+  const stationHint = station
+    ? stationLoadHint(prescription.exerciseId, prev?.weight, prev?.rpe, units)
+    : null;
   const step = units === "kg" ? 2.5 : 5;
-  const nudge = autoregNudge(prev?.weight, prev?.rpe, step);
+  const nudge = stationHint
+    ? { advice: stationHint.advice, suggestion: stationHint.target }
+    : autoregNudge(prev?.weight, prev?.rpe, step);
   const saveWeight = (raw: string) => {
     setWeight(raw);
     const num = raw === "" ? undefined : Number(raw);
@@ -1298,8 +1312,8 @@ function TopSetAutoreg({
   return (
     <div className="mt-2 mb-2 p-3 bg-bg rounded-lg border border-border/60 space-y-2 no-print">
       <div className="flex items-center justify-between gap-2">
-        <div className="text-[10px] tracking-normal text-text-dim font-semibold">
-          Top set — autoreg
+        <div className={EYEBROW}>
+          {station ? "Load used" : "Top set — autoreg"}
         </div>
         {prev ? (
           <div className="text-[10px] text-text-dim">
@@ -1314,7 +1328,20 @@ function TopSetAutoreg({
       {nudge.advice && (
         <div className="text-[11px] text-accent">
           {nudge.advice}
-          {nudge.suggestion !== undefined && ` → try ${nudge.suggestion}${units}`}
+          {/* The station hint already names its target inside the advice;
+              appending it again would read "go to 52kg → try 52kg". */}
+          {!stationHint && nudge.suggestion !== undefined && ` → try ${nudge.suggestion}${units}`}
+        </div>
+      )}
+
+      {/* Where this load sits against the race. The whole point: "70lb" means
+          nothing on its own, "21% of race load" is a decision. */}
+      {stationHint && (
+        <div className="text-[11px] text-text-dim">{stationHint.context}</div>
+      )}
+      {station?.hardPart && (
+        <div className="text-[11px] text-text-muted leading-relaxed">
+          {station.hardPart}
         </div>
       )}
 
@@ -1589,7 +1616,14 @@ function ExerciseCard({
         <div className="pb-1">
           {/* Top-set autoregulation: only on the tracked compound lifts, only
               outside warmup/cooldown. Lets the user log today's top set. */}
-          {!isWarmup && !isCooldown && TRACKED_LIFT_IDS.has(prescription.exerciseId) && (
+          {/* Loaded Hyrox stations get the same recorder as the tracked lifts.
+              Without it there was nowhere to put "I pushed the sled with
+              70lb", so the app could never tell you whether that was a fifth
+              of race load or most of it. */}
+          {!isWarmup &&
+            !isCooldown &&
+            (TRACKED_LIFT_IDS.has(prescription.exerciseId) ||
+              isLoadedStation(prescription.exerciseId)) && (
             <TopSetAutoreg
               prescription={prescription}
               units={units}
