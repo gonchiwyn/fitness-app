@@ -375,6 +375,32 @@ export const BLOCK_PRESETS: BlockPreset[] = [
       { category: "cardio", templateId: "attia_zone2_45" },
     ],
   },
+  {
+    // Seven weeks away from Hyrox equipment, in the run-up to a race.
+    //
+    // The instinct is to call this maintenance. It isn't: for a March race
+    // this window is half the remaining runway, and it is the half best
+    // spent on the engine — running needs nothing, and station strength and
+    // skill return in two or three weeks while aerobic base does not.
+    //
+    // So running leads, and the compromised-running session uses the free
+    // race movements rather than machines. Travel mode is the block for
+    // holding ground on a trip with no race behind it; this one is pointed
+    // at a date.
+    name: "Away base",
+    tagline: "Seven weeks, no machines. Build the engine while you're away.",
+    focusName: "Away base",
+    durationWeeks: 7,
+    defaultFrequency: 6,
+    days: [
+      { category: "hyrox", templateId: "hyrox_sim_road" },
+      { category: "split", templateId: "split_push" },
+      { category: "cardio", templateId: "attia_zone2_45" },
+      { category: "cardio", templateId: "attia_4x4_vo2" },
+      { category: "split", templateId: "split_pull" },
+      { category: "cardio", templateId: "nick_bare_long_run" },
+    ],
+  },
   // ─── Personal blocks (hidden from public catalog + picker) ───
   // Visible only when a consumer passes the opt-in flag; owner-authored, not
   // meant for friends sharing the app. Will be replaced by user-authored
@@ -435,7 +461,7 @@ export function visiblePresets(options?: { includePersonal?: boolean }): BlockPr
 export const PRESET_GROUPS: { id: string; label: string; items: string[] }[] = [
   { id: "strength", label: "Strength", items: ["Hypertrophy", "Strength peak", "Minimalist", "Fat loss"] },
   { id: "endurance", label: "Endurance", items: ["Cardio base", "VO2 + aerobic"] },
-  { id: "hybrid", label: "Hybrid / Athletic", items: ["Hybrid athlete", "Hyrox prep", "Longevity"] },
+  { id: "hybrid", label: "Hybrid / Athletic", items: ["Hybrid athlete", "Hyrox prep", "Away base", "Longevity"] },
   { id: "reset", label: "Reset", items: ["Beginner", "Recovery"] },
   { id: "specialty", label: "Specialty", items: ["Surf prep"] },
   { id: "personal", label: "Personal", items: ["Re-entry bridge", "Travel mode"] },
@@ -469,8 +495,11 @@ const NEXT_BLOCK_MAP: Record<string, string[]> = {
   "Fat loss": ["Hypertrophy", "Hybrid athlete", "Recovery"],
   "Cardio base": ["VO2 + aerobic", "Hybrid athlete", "Longevity"],
   "VO2 + aerobic": ["Cardio base", "Hybrid athlete", "Longevity"],
-  "Hybrid athlete": ["Hyrox prep", "Hybrid athlete", "Fat loss"],
+  "Hybrid athlete": ["Away base", "Hyrox prep", "Hybrid athlete"],
   "Hyrox prep": ["Hybrid athlete", "Hyrox prep", "Recovery"],
+  // Coming off the away block you are back with equipment and closer to the
+  // race, so the specific work comes first.
+  "Away base": ["Hyrox prep", "Hybrid athlete", "Recovery"],
   "Longevity": ["Longevity", "Hypertrophy", "VO2 + aerobic"],
   "Recovery": ["Hypertrophy", "Hybrid athlete", "Cardio base"],
   "Surf prep": ["Surf prep", "Hybrid athlete", "Recovery"],

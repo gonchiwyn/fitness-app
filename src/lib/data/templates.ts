@@ -2575,6 +2575,63 @@ TEMPLATES.push(
     ],
   },
   {
+    // Compromised running with nothing but ground and a pair of dumbbells.
+    //
+    // hyrox_sim_commercial already covers a gym with no Hyrox kit, but it
+    // swaps the runs for skipping — which is the wrong trade for a Hyrox
+    // athlete whose limiter is the run and who has roads or a beach. This
+    // keeps the running and substitutes only the machine stations:
+    //   sled push  → loaded walking lunge (the closest free leg-drive cost)
+    //   ski / row  → nothing; the runs carry the aerobic load instead
+    //   wall ball  → DB thruster, same squat-to-overhead pattern
+    //   sled pull  → DB row, the pulling pattern under fatigue
+    // Burpee broad jump and farmer carry are kept as-is: they are race
+    // movements that need no equipment at all, so there is no reason to
+    // approximate them.
+    id: "hyrox_sim_road",
+    category: "hyrox",
+    name: "Road Sim (No Machines)",
+    description:
+      "Compromised running with dumbbells only. Keeps the runs, substitutes the stations.",
+    influences: ["general"],
+    blocks: [
+      {
+        title: "Race Prep",
+        scheme: "1 round",
+        prescriptions: [
+          { exerciseId: "run", sets: 1, reps: "800m easy" },
+          { exerciseId: "kb_swing", sets: 2, reps: "12", rest: "45s" },
+        ],
+      },
+      {
+        title: "Block 1 — Legs Under Fatigue",
+        scheme: "3 rounds",
+        prescriptions: [
+          { exerciseId: "run", sets: 3, reps: "600m race pace", rest: "0s" },
+          { exerciseId: "walking_lunge", sets: 3, reps: "40 steps loaded", rest: "90s" },
+        ],
+      },
+      {
+        title: "Block 2 — Push / Pull Under Fatigue",
+        scheme: "3 rounds",
+        prescriptions: [
+          { exerciseId: "run", sets: 3, reps: "600m race pace", rest: "0s" },
+          { exerciseId: "db_thruster", sets: 3, reps: "15", rest: "0s" },
+          { exerciseId: "db_row", sets: 3, reps: "12/side", rest: "90s" },
+        ],
+      },
+      {
+        title: "Block 3 — Race Movements",
+        scheme: "2 rounds",
+        prescriptions: [
+          { exerciseId: "run", sets: 2, reps: "600m race pace", rest: "0s" },
+          { exerciseId: "burpee_broad", sets: 2, reps: "40m", rest: "0s" },
+          { exerciseId: "farmer_carry", sets: 2, reps: "100m heavy", rest: "90s" },
+        ],
+      },
+    ],
+  },
+  {
     id: "hyrox_sim_commercial",
     category: "hyrox",
     name: "Race Pace (Commercial Gym)",

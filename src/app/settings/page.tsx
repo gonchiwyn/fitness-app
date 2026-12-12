@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import clsx from "clsx";
-import { db, getProfile, loadPersonalSeed, resetToBlank, saveProfile } from "@/lib/db";
+import { db, getProfile, loadPersonalSeed, resetToBlank, saveProfile, parseExport, importExport } from "@/lib/db";
 import { applyTheme, getStoredTheme, type ThemeChoice } from "@/lib/theme";
 import {
   CORE_FOCUS_DESCRIPTIONS,
@@ -121,16 +121,61 @@ export default function SettingsPage() {
   // Export everything as a single JSON. On mobile PWAs, the Web Share API
   // hands the payload to the OS share sheet (AirDrop, Notes, email) so you
   // can move it off the phone. Falls back to clipboard + download.
+  // Restore from a file written by Export. The only route between two
+  // devices and the only way back from a cleared browser — everything lives
+  // in this device's IndexedDB and there is no server copy.
+  const importRef = useRef<HTMLInputElement>(null);
+  const importData = async (file: File) => {
+    let parsed;
+    try {
+      parsed = parseExport(await file.text());
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Couldn't read that file.");
+      return;
+    }
+    const when = new Date(parsed.exportedAt).toLocaleDateString();
+    const n = parsed.sessions?.length ?? 0;
+    if (
+      !confirm(
+        `Restore the backup from ${when}? It has ${n} session${n === 1 ? "" : "s"}.\n\n` +
+          `This REPLACES everything currently on this device — sessions, plan, benchmarks and profile. It can't be undone.`
+      )
+    )
+      return;
+    try {
+      const summary = await importExport(parsed);
+      alert(
+        `Restored ${summary.sessions} sessions, ${summary.benchmarks} benchmarks` +
+          `${summary.completedBlocks ? `, ${summary.completedBlocks} finished blocks` : ""}.`
+      );
+      // Everything on screen is driven by live queries over the tables we
+      // just swapped out; a reload is the honest way to resync all of it.
+      window.location.reload();
+    } catch {
+      alert("The restore failed partway. Your data may be incomplete — try the file again.");
+    }
+  };
+
   const exportData = async () => {
-    const [sessions, weeklyPlan, benchmarks, weeklyReviews, weekOverrides, profileRow] =
-      await Promise.all([
-        db.sessions.toArray(),
-        db.weeklyPlan.toArray(),
-        db.benchmarks.toArray(),
-        db.weeklyReviews.toArray(),
-        db.weekOverrides.toArray(),
-        db.profile.toArray(),
-      ]);
+    const [
+      sessions,
+      weeklyPlan,
+      benchmarks,
+      weeklyReviews,
+      weekOverrides,
+      profileRow,
+      completedBlocks,
+    ] = await Promise.all([
+      db.sessions.toArray(),
+      db.weeklyPlan.toArray(),
+      db.benchmarks.toArray(),
+      db.weeklyReviews.toArray(),
+      db.weekOverrides.toArray(),
+      db.profile.toArray(),
+      // Was missing from the export, so every finished block vanished on a
+      // restore — the Profile badges and the block history with it.
+      db.completedBlocks.toArray(),
+    ]);
     const payload = {
       exportedAt: new Date().toISOString(),
       profile: profileRow[0],
@@ -139,6 +184,7 @@ export default function SettingsPage() {
       weekOverrides,
       benchmarks,
       weeklyReviews,
+      completedBlocks,
     };
     const text = JSON.stringify(payload, null, 2);
     const stamp = new Date().toISOString().slice(0, 10);
@@ -451,6 +497,41 @@ export default function SettingsPage() {
         </p>
       </Section>
 
+      {/* Surfaced, not hidden behind the dev gate. This is the only way to
+          move to a new phone or recover from a cleared browser — burying it
+          under five taps on a section called "Advanced" meant nobody would
+          find it until after they needed it. */}
+      <Section title="Backup">
+        <p className="text-sm text-text-muted -mt-2 leading-relaxed">
+          Your training lives only on this device. Save a file before you
+          change phones — and keep one somewhere safe.
+        </p>
+        <button
+          onClick={exportData}
+          className="w-full h-12 rounded-xl bg-action text-action-text font-semibold hover:opacity-90 transition-colors"
+        >
+          Save a backup
+        </button>
+        <input
+          ref={importRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            // Clear the input so picking the same file twice still fires.
+            e.target.value = "";
+            if (f) importData(f);
+          }}
+        />
+        <button
+          onClick={() => importRef.current?.click()}
+          className="w-full h-12 rounded-xl border border-border-strong text-text-muted font-medium hover:text-text transition-colors"
+        >
+          Restore from a backup
+        </button>
+      </Section>
+
       <Section title="Data">
         <p className="text-sm text-text-muted -mt-2">
           Everything lives on this device. No accounts, no cloud, no tracking.
@@ -470,7 +551,6 @@ export default function SettingsPage() {
       </Section>
 
       <DevToolsSection
-        exportData={exportData}
         clearFutureDrafts={clearFutureDrafts}
         loadGonzalo={loadGonzalo}
         wipeEverything={wipeEverything}
@@ -486,12 +566,10 @@ export default function SettingsPage() {
 // Dev tools gated behind a 5-tap on the version line. Keeps the Settings page
 // looking shippable instead of flagged with internal plumbing on every open.
 function DevToolsSection({
-  exportData,
   clearFutureDrafts,
   loadGonzalo,
   wipeEverything,
 }: {
-  exportData: () => void;
   clearFutureDrafts: () => void;
   loadGonzalo: () => void;
   wipeEverything: () => void;
@@ -506,18 +584,12 @@ function DevToolsSection({
           className="text-xs text-text-dim hover:text-text-muted"
         >
           {tapCount === 0
-            ? "Tap 5 times to reveal export + reset."
+            ? "Tap 5 times to reveal dev tools."
             : `${5 - tapCount} more…`}
         </button>
       )}
       {unlocked && (
         <>
-          <button
-            onClick={exportData}
-            className="w-full h-12 rounded-xl border border-accent/40 text-accent font-semibold hover:bg-accent/10"
-          >
-            Export all data (JSON)
-          </button>
           <button
             onClick={clearFutureDrafts}
             className="w-full h-12 rounded-xl border border-border text-text-muted font-medium"

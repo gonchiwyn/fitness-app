@@ -563,3 +563,122 @@ export async function lastSessionForExercise(exerciseId: string): Promise<{
   }
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// Backup / restore
+//
+// Settings could already write a JSON export, but nothing could read one back,
+// so it was a backup you couldn't restore from. Everything in this app lives
+// in one browser's IndexedDB — no account, no sync, no server copy — which
+// makes the export the only path between two devices and the only way back
+// from a cleared Safari or a lost phone. Without an import it was a souvenir.
+
+export type OutworkExport = {
+  exportedAt: string;
+  profile?: Profile;
+  sessions?: Session[];
+  weeklyPlan?: WeeklyPlan;
+  weekOverrides?: WeekOverride[];
+  benchmarks?: Benchmark[];
+  weeklyReviews?: WeeklyReview[];
+  completedBlocks?: CompletedBlock[];
+};
+
+export type ImportSummary = {
+  sessions: number;
+  benchmarks: number;
+  weekOverrides: number;
+  weeklyReviews: number;
+  completedBlocks: number;
+  profile: boolean;
+  weeklyPlan: boolean;
+};
+
+/**
+ * Validate a parsed export before it is allowed anywhere near the database.
+ * Throws with a reason the UI can show, rather than half-writing a bad file.
+ */
+export function parseExport(raw: string): OutworkExport {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error("That file isn't valid JSON.");
+  }
+  if (!data || typeof data !== "object") {
+    throw new Error("That file doesn't look like an Outwork export.");
+  }
+  const d = data as Record<string, unknown>;
+  if (typeof d.exportedAt !== "string") {
+    throw new Error("That file doesn't look like an Outwork export — no export date.");
+  }
+  for (const key of [
+    "sessions",
+    "benchmarks",
+    "weekOverrides",
+    "weeklyReviews",
+    "completedBlocks",
+  ]) {
+    if (d[key] !== undefined && !Array.isArray(d[key])) {
+      throw new Error(`The "${key}" section of that file is malformed.`);
+    }
+  }
+  return data as OutworkExport;
+}
+
+/**
+ * Replace the local database with the contents of an export.
+ *
+ * Replace rather than merge: the realistic uses are restoring a backup and
+ * moving to a new phone, and in both the file is the truth. Merging would
+ * have to invent an identity for rows whose ids are auto-incremented per
+ * device, and would silently double every session when the same file is
+ * imported twice. The caller confirms before this runs.
+ *
+ * Auto-increment ids are dropped on the way in so Dexie reassigns them —
+ * keeping them would collide with whatever already occupies those slots.
+ */
+export async function importExport(data: OutworkExport): Promise<ImportSummary> {
+  const strip = <T extends { id?: number }>(rows: T[] | undefined) =>
+    (rows ?? []).map(({ id: _id, ...rest }) => rest as T);
+
+  await db.transaction(
+    "rw",
+    [
+      db.sessions,
+      db.profile,
+      db.weeklyPlan,
+      db.benchmarks,
+      db.weeklyReviews,
+      db.weekOverrides,
+      db.completedBlocks,
+    ],
+    async () => {
+      await Promise.all([
+        db.sessions.clear(),
+        db.benchmarks.clear(),
+        db.weeklyReviews.clear(),
+        db.weekOverrides.clear(),
+        db.completedBlocks.clear(),
+      ]);
+      if (data.profile) await db.profile.put({ ...data.profile, id: "me" });
+      if (data.weeklyPlan) await db.weeklyPlan.put({ ...data.weeklyPlan, id: "me" });
+      if (data.sessions?.length) await db.sessions.bulkAdd(strip(data.sessions));
+      if (data.benchmarks?.length) await db.benchmarks.bulkAdd(strip(data.benchmarks));
+      if (data.weeklyReviews?.length) await db.weeklyReviews.bulkAdd(strip(data.weeklyReviews));
+      if (data.weekOverrides?.length) await db.weekOverrides.bulkAdd(strip(data.weekOverrides));
+      if (data.completedBlocks?.length)
+        await db.completedBlocks.bulkAdd(strip(data.completedBlocks));
+    }
+  );
+
+  return {
+    sessions: data.sessions?.length ?? 0,
+    benchmarks: data.benchmarks?.length ?? 0,
+    weekOverrides: data.weekOverrides?.length ?? 0,
+    weeklyReviews: data.weeklyReviews?.length ?? 0,
+    completedBlocks: data.completedBlocks?.length ?? 0,
+    profile: Boolean(data.profile),
+    weeklyPlan: Boolean(data.weeklyPlan),
+  };
+}
