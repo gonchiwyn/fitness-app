@@ -10,6 +10,7 @@ import clsx from "clsx";
 import { db, deleteSession } from "@/lib/db";
 import { getExercise } from "@/lib/data/exercises";
 import { categoryColor } from "@/lib/categoryTheme";
+import { sessionDuration } from "@/lib/stats";
 import {
   BENCHMARK_META,
   CATEGORY_LABELS,
@@ -83,10 +84,13 @@ function Recap({ session, prev, next }: { session: Session; prev: Session | null
   const [confirming, setConfirming] = useState(false);
   const color = categoryColor(session.category);
   const dateObj = parseISO(session.date + "T00:00:00");
-  const durationMin =
-    session.startedAt && session.finishedAt
-      ? Math.max(1, Math.round((session.finishedAt - session.startedAt) / 60000))
-      : null;
+  // Nothing times a workout: startedAt is written inside finish(), in the
+  // same instant as finishedAt, so elapsed is always 0 and this read
+  // "1 min" on every session ever logged. sessionDuration knows that, and
+  // falls back to the duration the session was built for.
+  const duration = sessionDuration(session);
+  const durationMin = Math.round(duration.minutes);
+  const durationIsMeasured = duration.source === "measured";
   const cleanedName = cleanWorkoutName(session.name, CATEGORY_LABELS[session.category]);
 
   const onDelete = async () => {
@@ -134,8 +138,14 @@ function Recap({ session, prev, next }: { session: Session; prev: Session | null
       {/* Stats strip — duration · rating · actualKm (cardio only). One row
           of chips, tabular-nums so they sit cleanly. */}
       <section className="flex flex-wrap gap-2">
-        {durationMin !== null && (
-          <StatChip label="duration" value={`${durationMin} min`} />
+        {durationMin > 0 && (
+          // Labelled for what it is. The app has no stopwatch, so unless a
+          // real elapsed time was recorded this is the session's planned
+          // length, and calling it "duration" implied a measurement.
+          <StatChip
+            label={durationIsMeasured ? "duration" : "planned"}
+            value={`${durationMin} min`}
+          />
         )}
         {session.rating && <StatChip label="felt" value={session.rating} tone={ratingTone(session.rating)} />}
         {session.actualKm !== undefined && session.actualKm > 0 && (

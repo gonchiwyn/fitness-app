@@ -14,6 +14,7 @@ import { nextBlockSuggestions, presetByFocusName } from "@/lib/data/presets";
 import { categoryColor } from "@/lib/categoryTheme";
 import { EYEBROW, STAT } from "@/lib/ui";
 import { recommendForToday, type Recommendation } from "@/lib/recommend";
+import { sessionDuration } from "@/lib/stats";
 import {
   CATEGORY_BLURBS,
   CATEGORY_LABELS,
@@ -675,10 +676,13 @@ function BlockCompleteCard({
   const totalWeeks = focus.durationWeeks;
   const inBlock = sessions.filter((s) => s.finishedAt && s.date >= start);
   const done = inBlock.length;
-  const totalMinutes = inBlock.reduce((acc, s) => {
-    if (!s.startedAt || !s.finishedAt) return acc;
-    return acc + Math.max(0, Math.round((s.finishedAt - s.startedAt) / 60000));
-  }, 0);
+  // Same trap as the recap page: elapsed is always 0 because startedAt and
+  // finishedAt are stamped together, so this summed to zero and the "min"
+  // chip never appeared at all.
+  const totalMinutes = inBlock.reduce(
+    (acc, s) => acc + sessionDuration(s).minutes,
+    0
+  );
   const suggestions = nextBlockSuggestions(focus.name);
 
   return (
