@@ -2777,6 +2777,20 @@ TEMPLATES.push(
         ],
       },
       {
+        // Burpee broad jump and row were missing from every paired sim, so
+        // an athlete running this block never touched two of the race's
+        // eight stations — and the burpee broad jump is the one that ends
+        // people's races. They only appeared in hyrox_sim_race, which a
+        // block whose week patterns failed to write never reaches.
+        title: "Block 4 — Burpee + Row Pairs",
+        scheme: "2 rounds — the two that get skipped",
+        prescriptions: [
+          { exerciseId: "run", sets: 2, reps: "400m race pace", rest: "0s" },
+          { exerciseId: "burpee_broad", sets: 2, reps: "40m", rest: "0s" },
+          { exerciseId: "row_500", sets: 2, reps: "500m", rest: "2 min" },
+        ],
+      },
+      {
         title: "Finisher — Farmer Carry",
         scheme: "3×",
         prescriptions: [
