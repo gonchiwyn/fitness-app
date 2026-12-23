@@ -2800,6 +2800,84 @@ TEMPLATES.push(
     ],
   },
   {
+    // A full gym that happens to be missing a sled, a ski erg and a high
+    // wall-ball target — the Punta del Este case.
+    //
+    // The substitutions, and what each one keeps:
+    //   ski erg    → row. Same machine family, same trunk-and-pull cost, and
+    //                it doubles as reps on a race station that was missing
+    //                from every paired sim until recently.
+    //   sled push  → heavy walking lunge. Not the friction, but the closest
+    //                free version of continuous leg drive with no eccentric
+    //                rest, and unilateral like the sled.
+    //   sled pull  → barbell row for reps under fatigue. Hand-over-hand is
+    //                lats, posterior chain and grip with no let-up; a heavy
+    //                row is the nearest thing a normal gym has.
+    //   wall ball  → DB thruster. A low target turns a wall ball into a
+    //                different movement, so the thruster keeps the full
+    //                squat-to-overhead instead of faking the throw.
+    //
+    // Burpee broad jump, sandbag lunge and farmer carry are the real thing
+    // and stay as they are.
+    id: "hyrox_sim_no_sled",
+    category: "hyrox",
+    name: "Race Pace (No Sled or Ski)",
+    description:
+      "Full gym without a sled, ski erg or high target. Row, lunge and thruster stand in.",
+    influences: ["general"],
+    blocks: [
+      {
+        title: "Race Prep",
+        scheme: "1 round",
+        prescriptions: [
+          { exerciseId: "easy_bike", sets: 1, reps: "5 min easy" },
+          { exerciseId: "kb_swing", sets: 2, reps: "12", rest: "60s" },
+        ],
+      },
+      {
+        title: "Block 1 — Row Pairs",
+        scheme: "3 rounds — the ski stand-in, and the row station itself",
+        prescriptions: [
+          { exerciseId: "run", sets: 3, reps: "400m race pace", rest: "0s" },
+          { exerciseId: "row_500", sets: 3, reps: "500m hard", rest: "2 min" },
+        ],
+      },
+      {
+        title: "Block 2 — Sled Stand-ins",
+        scheme: "3 rounds — leg drive, then pull",
+        prescriptions: [
+          { exerciseId: "run", sets: 3, reps: "400m race pace", rest: "0s" },
+          { exerciseId: "walking_lunge", sets: 3, reps: "40 steps heavy", rest: "0s" },
+          { exerciseId: "barbell_row", sets: 3, reps: "12 heavy", rest: "2 min" },
+        ],
+      },
+      {
+        title: "Block 3 — Race Movements",
+        scheme: "2 rounds — these need no substitute",
+        prescriptions: [
+          { exerciseId: "run", sets: 2, reps: "400m race pace", rest: "0s" },
+          { exerciseId: "burpee_broad", sets: 2, reps: "40m", rest: "0s" },
+          { exerciseId: "sandbag_lunge", sets: 2, reps: "30m", rest: "2 min" },
+        ],
+      },
+      {
+        title: "Block 4 — Thruster Pairs",
+        scheme: "2 rounds — wall ball without the target",
+        prescriptions: [
+          { exerciseId: "run", sets: 2, reps: "400m race pace", rest: "0s" },
+          { exerciseId: "db_thruster", sets: 2, reps: "20", rest: "2 min" },
+        ],
+      },
+      {
+        title: "Finisher — Farmer Carry",
+        scheme: "2×",
+        prescriptions: [
+          { exerciseId: "farmer_carry", sets: 2, reps: "100m heavy", rest: "90s" },
+        ],
+      },
+    ],
+  },
+  {
     id: "hyrox_sim_test",
     category: "hyrox",
     name: "Time Trial",

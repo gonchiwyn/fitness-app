@@ -74,6 +74,22 @@ function isCardioShapedBlock(block: LoggedBlock): boolean {
   return block.prescriptions.every((p) => CARDIO_EXERCISE_IDS.has(p.exerciseId));
 }
 
+/**
+ * One continuous cardio effort — "Easy Bike, 20 min" — as opposed to a
+ * cardio-only CIRCUIT like 3 rounds of 400m run into a 500m row.
+ *
+ * The rounds adjuster is hidden for the former, where "3 rounds done" would
+ * be nonsense. It was hiding for the latter too, which left a multi-round
+ * circuit as the one kind of block whose rounds you couldn't correct when
+ * you cut it short — exactly the thing the adjuster exists for.
+ */
+function isSingleEffortCardio(block: LoggedBlock): boolean {
+  return (
+    isCardioShapedBlock(block) &&
+    block.prescriptions.every((p) => (p.prescribedSets ?? 1) <= 1)
+  );
+}
+
 // Block "mode" inferred from scheme string — drives visual grouping
 type BlockMode = "superset" | "circuit" | "amrap" | "emom" | "for_time" | "straight";
 
@@ -938,7 +954,7 @@ function BlockCard({
     const roleLabel = block.title.replace(/\s*\([^)]*\)\s*$/, "");
     const showAdjuster =
       category !== "cardio" &&
-      !isCardioShapedBlock(block) &&
+      !isSingleEffortCardio(block) &&
       mode !== "for_time" &&
       mode !== "amrap";
     return (
@@ -1065,7 +1081,7 @@ function BlockCard({
               AND on any block that's itself cardio-shaped — an "Easy Bike
               20 min" block inside a Recovery or Stretching session shouldn't
               show "3 rounds done." */}
-          {!isWarmup && !isCooldown && category !== "cardio" && block.prescriptions.length > 0 && !isCardioShapedBlock(block) && mode !== "for_time" && mode !== "amrap" && (
+          {!isWarmup && !isCooldown && category !== "cardio" && block.prescriptions.length > 0 && !isSingleEffortCardio(block) && mode !== "for_time" && mode !== "amrap" && (
             <BlockRoundsAdjuster
               block={block}
               isGrouped={isGrouped}
